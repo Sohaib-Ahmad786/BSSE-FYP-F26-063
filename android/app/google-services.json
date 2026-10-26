@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "37847682169",
+    "project_id": "toddl-ar-42660",
+    "storage_bucket": "toddl-ar-42660.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:37847682169:android:51f51232f33cb20a3ed8a8",
+        "android_client_info": {
+          "package_name": "com.example.toddl_ar"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCMeXVw_MfjICiKSKW7bfSdJKQwhG9DdiE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
