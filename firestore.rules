@@ -1,0 +1,146 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Helper functions
+    // -------------------------------------------------------------------------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Validates a child profile document's fields and values.
+    // `data` is expected to be request.resource.data on create/update.
+    function isValidChildProfile(data) {
+      return data.keys().hasAll([
+          'displayName', 'ageInYears', 'learningLevel',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'displayName', 'ageInYears', 'learningLevel',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 24 &&
+        data.ageInYears is int &&
+        data.ageInYears >= 2 &&
+        data.ageInYears <= 5 &&
+        data.learningLevel is string &&
+        (
+          (data.ageInYears == 2 && data.learningLevel == 'level_1') ||
+          (data.ageInYears == 3 && data.learningLevel == 'level_1') ||
+          (data.ageInYears == 4 && data.learningLevel == 'level_2') ||
+          (data.ageInYears == 5 && data.learningLevel == 'level_3')
+        ) &&
+        data.createdAt is string &&
+        data.updatedAt is string;
+    }
+
+    // Validates a learning progress document's fields and values.
+    // `data` is expected to be request.resource.data on create/update.
+    function isValidProgress(data, pathChildId) {
+      return data.keys().hasAll([
+          'childId', 'activityType', 'activityId',
+          'score', 'maxScore', 'accuracy', 'isCompleted',
+          'starsEarned', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'childId', 'activityType', 'activityId',
+          'score', 'maxScore', 'accuracy', 'isCompleted',
+          'starsEarned', 'status', 'createdAt', 'updatedAt',
+          'completedAt'
+        ]) &&
+        data.childId is string &&
+        data.childId == pathChildId &&
+        data.activityType is string &&
+        data.activityType in ['alphabet', 'letter_tracing', 'counting', 'ar_learning'] &&
+        data.activityId is string &&
+        data.activityId.size() > 0 &&
+        data.score is int &&
+        data.score >= 0 &&
+        data.maxScore is int &&
+        data.maxScore > 0 &&
+        data.score <= data.maxScore &&
+        data.accuracy is number &&
+        data.accuracy >= 0 &&
+        data.accuracy <= 100 &&
+       (data.accuracy * data.maxScore) >=
+         (data.score * 100 - (0.5 * data.maxScore)) &&
+       (data.accuracy * data.maxScore) <=
+         (data.score * 100 + (0.5 * data.maxScore)) &&
+        data.isCompleted is bool &&
+        data.starsEarned is int &&
+        data.starsEarned >= 0 &&
+        data.starsEarned <= 3 &&
+        data.status is string &&
+        data.status in ['in_progress', 'completed', 'failed'] &&
+        data.createdAt is string &&
+        data.updatedAt is string &&
+        (
+          (data.isCompleted == true &&
+            data.status == 'completed' &&
+            data.keys().hasAll(['completedAt']) &&
+            data.completedAt is string
+          ) ||
+          (data.isCompleted == false &&
+            (data.status == 'in_progress' || data.status == 'failed') &&
+            !data.keys().hasAny(['completedAt'])
+          )
+        );
+    }
+
+    // -------------------------------------------------------------------------
+    // Child profiles
+    // Path: /users/{userId}/children/{childId}
+    // -------------------------------------------------------------------------
+
+    match /users/{userId}/children/{childId} {
+
+      allow get, list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+        isValidChildProfile(request.resource.data);
+
+      allow update: if isOwner(userId) &&
+        isValidChildProfile(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+
+      allow delete: if isOwner(userId);
+
+      // -----------------------------------------------------------------------
+      // Learning progress
+      // Path: /users/{userId}/children/{childId}/progress/{progressId}
+      // -----------------------------------------------------------------------
+
+      match /progress/{progressId} {
+
+        // Read: owner only, parent child must exist.
+        allow get, list: if isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)/children/$(childId));
+
+        // Create: owner only, parent child must exist, full validation.
+        allow create: if isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)/children/$(childId)) &&
+          isValidProgress(request.resource.data, childId);
+
+        // Update: owner only, parent child must exist, full validation,
+        // childId and createdAt immutable.
+        allow update: if isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId)/children/$(childId)) &&
+          isValidProgress(request.resource.data, childId) &&
+          request.resource.data.childId == resource.data.childId &&
+          request.resource.data.createdAt == resource.data.createdAt;
+
+        // Delete: owner only. Parent child existence is deliberately NOT
+        // required, so orphaned progress documents can be cleaned up.
+        allow delete: if isOwner(userId);
+      }
+    }
+  }
+}

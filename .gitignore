@@ -48,3 +48,6 @@ app.*.map.json
 .widget_preview/
 
 integration_test/test_credentials.dart
+
+# Node.js dependencies
+node_modules/
