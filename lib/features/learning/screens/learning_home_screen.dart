@@ -3,13 +3,16 @@
 import 'package:flutter/material.dart';
 
 import '../models/child_profile.dart';
+import '../progress/models/learning_progress.dart';
+import '../progress/repositories/learning_progress_repository.dart';
 
 /// Toddl-AR Learning Home screen.
 ///
 /// Shown after a parent selects a [ChildProfile] from the Child Profiles
-/// screen. Displays the child's identity, learning activities, and a
-/// ready-for-later progress placeholder. All navigation is exposed as
-/// optional callbacks so this screen never invents a route.
+/// screen. Displays the child's identity, learning activities, real
+/// Firestore-backed learning progress for that specific child, and a
+/// parent-area entry point. All navigation is exposed as optional callbacks
+/// so this screen never invents a route.
 ///
 /// Activity callbacks receive the selected child so future destination
 /// screens can identify which child opened the activity, including the
@@ -29,6 +32,10 @@ class LearningHomeScreen extends StatefulWidget {
     // Parent / switch callbacks — each receives the selected child.
     this.onSwitchChild,
     this.onNavigateToParentArea,
+
+    // Optional injection for tests / previews. Falls back to the default
+    // Firestore-backed repository when omitted.
+    this.progressRepository,
   });
 
   /// The child whose learning session this screen represents. Required.
@@ -43,6 +50,11 @@ class LearningHomeScreen extends StatefulWidget {
   final ValueChanged<ChildProfile>? onSwitchChild;
   final ValueChanged<ChildProfile>? onNavigateToParentArea;
 
+  /// Optional learning-progress repository. When null, the screen creates
+  /// a default [LearningProgressRepository]. Injection keeps this widget
+  /// testable without touching Firebase.
+  final LearningProgressRepository? progressRepository;
+
   @override
   State<LearningHomeScreen> createState() => _LearningHomeScreenState();
 }
@@ -52,6 +64,14 @@ class _LearningHomeScreenState extends State<LearningHomeScreen>
   late final AnimationController _entrance;
   late final Animation<double> _fade;
   late final Animation<Offset> _slide;
+
+  /// Lazily-resolved repository. Re-assigned when the injected repository
+  /// changes between rebuilds (see [didUpdateWidget]).
+  late LearningProgressRepository _repository;
+
+  /// The in-flight (or completed) progress fetch for the current child.
+  /// Replaced on child switch and on manual Retry.
+  late Future<List<LearningProgress>> _progressFuture;
 
   @override
   void initState() {
@@ -66,12 +86,49 @@ class _LearningHomeScreenState extends State<LearningHomeScreen>
       end: Offset.zero,
     ).animate(CurvedAnimation(parent: _entrance, curve: Curves.easeOutCubic));
     _entrance.forward();
+
+    _repository = widget.progressRepository ?? LearningProgressRepository();
+    _progressFuture = _loadProgress();
+  }
+
+  @override
+  void didUpdateWidget(covariant LearningHomeScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    final repositoryChanged =
+        oldWidget.progressRepository != widget.progressRepository;
+    final childChanged = oldWidget.child.id != widget.child.id;
+
+    if (repositoryChanged) {
+      _repository = widget.progressRepository ?? LearningProgressRepository();
+    }
+
+    if (repositoryChanged || childChanged) {
+      // Replacing the future is enough — FutureBuilder rebuilds from
+      // ConnectionState.waiting while the new request is in flight, so
+      // the previous child's data is never shown as the new child's data.
+      setState(() {
+        _progressFuture = _loadProgress();
+      });
+    }
   }
 
   @override
   void dispose() {
     _entrance.dispose();
     super.dispose();
+  }
+
+  /// Loads progress for the currently selected child.
+  Future<List<LearningProgress>> _loadProgress() {
+    return _repository.getAllProgress(childId: widget.child.id);
+  }
+
+  /// Manually re-triggers the progress fetch (used by the error Retry).
+  void _retryProgress() {
+    setState(() {
+      _progressFuture = _loadProgress();
+    });
   }
 
   /// Runs [callback] with the selected child, or shows a friendly
@@ -154,7 +211,10 @@ class _LearningHomeScreenState extends State<LearningHomeScreen>
                             ),
                           ),
                           const SizedBox(height: 24),
-                          const _ProgressPreview(),
+                          _ProgressSection(
+                            progressFuture: _progressFuture,
+                            onRetry: _retryProgress,
+                          ),
                           const SizedBox(height: 24),
                           _ParentAreaTile(
                             onTap: () => _handleChildCallback(
@@ -193,6 +253,22 @@ String _levelDescription(LearningLevel level) {
       return 'Level 2 (Age 4)';
     case LearningLevel.levelThree:
       return 'Level 3 (Age 5)';
+  }
+}
+
+/// Maps [LearningActivityType] to a child-friendly display label.
+/// Does not invent new activity types — only friendly names for the
+/// existing enum values.
+String _activityTypeLabel(LearningActivityType type) {
+  switch (type) {
+    case LearningActivityType.alphabet:
+      return 'Alphabet';
+    case LearningActivityType.letterTracing:
+      return 'Letter Tracing';
+    case LearningActivityType.counting:
+      return 'Counting';
+    case LearningActivityType.arLearning:
+      return 'AR Learning';
   }
 }
 
@@ -668,11 +744,60 @@ class _ActivityCardState extends State<_ActivityCard> {
 }
 
 // =====================================================================
-// Progress preview (no fake data — real backend not implemented)
+// Real Firestore-backed learning progress section
 // =====================================================================
 
-class _ProgressPreview extends StatelessWidget {
-  const _ProgressPreview();
+/// Displays the selected child's learning progress from Firestore.
+///
+/// Handles four states driven by [progressFuture]:
+///   • Loading — spinner + friendly message.
+///   • Error   — friendly message + Retry button.
+///   • Empty   — encouraging empty state, no zero statistics.
+///   • Data    — four computed statistics plus a compact recent-activity
+///               list limited to the latest [kRecentLimit] records.
+class _ProgressSection extends StatelessWidget {
+  const _ProgressSection({required this.progressFuture, required this.onRetry});
+
+  final Future<List<LearningProgress>> progressFuture;
+  final VoidCallback onRetry;
+
+  static const int kRecentLimit = 5;
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<LearningProgress>>(
+      future: progressFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const _ProgressCard(child: _ProgressLoadingState());
+        }
+
+        if (snapshot.hasError) {
+          return _ProgressCard(child: _ProgressErrorState(onRetry: onRetry));
+        }
+
+        final records = snapshot.data ?? const <LearningProgress>[];
+        if (records.isEmpty) {
+          return const _ProgressCard(child: _ProgressEmptyState());
+        }
+
+        return _ProgressCard(
+          child: _ProgressDataState(
+            records: records,
+            recentLimit: kRecentLimit,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Shared rounded card container that keeps the section visually consistent
+/// across all four states.
+class _ProgressCard extends StatelessWidget {
+  const _ProgressCard({required this.child});
+
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
@@ -682,51 +807,408 @@ class _ProgressPreview extends StatelessWidget {
         color: _Palette.white,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(color: _Palette.skyDeep),
+        boxShadow: [
+          BoxShadow(
+            color: _Palette.ink.withValues(alpha: 0.04),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: _Palette.skyDeep.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(
-              Icons.insights_rounded,
-              size: 24,
-              color: _Palette.primary,
+      child: child,
+    );
+  }
+}
+
+/// Small "Your Learning Journey" header used across every state.
+class _ProgressTitle extends StatelessWidget {
+  const _ProgressTitle({this.trailing});
+
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: _Palette.skyDeep.withValues(alpha: 0.6),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: const Icon(
+            Icons.insights_rounded,
+            size: 24,
+            color: _Palette.primary,
+          ),
+        ),
+        const SizedBox(width: 12),
+        const Expanded(
+          child: Text(
+            'Your Learning Journey',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              color: _Palette.ink,
             ),
           ),
-          const SizedBox(width: 12),
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Your Learning Journey',
-                  style: TextStyle(
-                    fontSize: 15,
+        ),
+        if (trailing != null) trailing!,
+      ],
+    );
+  }
+}
+
+class _ProgressLoadingState extends StatelessWidget {
+  const _ProgressLoadingState();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: const [
+        _ProgressTitle(),
+        SizedBox(height: 14),
+        Row(
+          children: [
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2.4),
+            ),
+            SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Loading your learning progress...',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: _Palette.inkSoft,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ProgressEmptyState extends StatelessWidget {
+  const _ProgressEmptyState();
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: const [
+        _ProgressTitle(),
+        SizedBox(height: 14),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.auto_awesome_rounded, size: 22, color: _Palette.primary),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Your adventure is just beginning! Complete your first '
+                'learning activity to see your progress here.',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: _Palette.inkSoft,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ProgressErrorState extends StatelessWidget {
+  const _ProgressErrorState({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _ProgressTitle(),
+        const SizedBox(height: 14),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(
+              Icons.cloud_off_rounded,
+              size: 22,
+              color: _Palette.coral,
+            ),
+            const SizedBox(width: 10),
+            const Expanded(
+              child: Text(
+                'We couldn\'t load your progress right now. Please try again.',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: _Palette.inkSoft,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Retry'),
+            style: TextButton.styleFrom(
+              foregroundColor: _Palette.primary,
+              textStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ProgressDataState extends StatelessWidget {
+  const _ProgressDataState({required this.records, required this.recentLimit});
+
+  final List<LearningProgress> records;
+  final int recentLimit;
+
+  @override
+  Widget build(BuildContext context) {
+    // --- Statistics -----------------------------------------------------
+    final totalActivities = records.length;
+    final completedActivities = records.where((p) => p.isCompleted).length;
+    final totalStars = records.fold<int>(0, (sum, p) => sum + p.starsEarned);
+
+    // Average accuracy across all retrieved records. Guard against
+    // division by zero even though the empty case is handled upstream.
+    final averageAccuracy = totalActivities == 0
+        ? 0.0
+        : records.fold<double>(0.0, (sum, p) => sum + p.accuracy) /
+              totalActivities;
+
+    // --- Recent activity list -------------------------------------------
+    // The repository returns records sorted by updatedAt descending, but
+    // we defensively sort here as well so this widget does not depend on
+    // that ordering guarantee from a future refactor.
+    final sorted = [...records]
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final recent = sorted.take(recentLimit).toList(growable: false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _ProgressTitle(),
+        const SizedBox(height: 14),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            _StatTile(
+              icon: Icons.auto_awesome_motion_rounded,
+              label: 'Activities Tried',
+              value: '$totalActivities',
+              color: _Palette.lavender,
+            ),
+            _StatTile(
+              icon: Icons.check_circle_rounded,
+              label: 'Completed',
+              value: '$completedActivities',
+              color: _Palette.mint,
+            ),
+            _StatTile(
+              icon: Icons.track_changes_rounded,
+              label: 'Average Accuracy',
+              value: '${averageAccuracy.round()}%',
+              color: _Palette.goldenYellow,
+            ),
+            _StatTile(
+              icon: Icons.star_rounded,
+              label: 'Stars Earned',
+              value: '$totalStars',
+              color: _Palette.coral,
+            ),
+          ],
+        ),
+        if (recent.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          const Text(
+            'Recent Activity',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: _Palette.ink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < recent.length; i++) ...[
+            _RecentActivityRow(progress: recent[i]),
+            if (i != recent.length - 1) const SizedBox(height: 8),
+          ],
+        ],
+      ],
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.28),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 18, color: _Palette.ink),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: _Palette.ink,
+                ),
+              ),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: _Palette.inkSoft,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecentActivityRow extends StatelessWidget {
+  const _RecentActivityRow({required this.progress});
+
+  final LearningProgress progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final statusLabel = switch (progress.status) {
+      LearningAttemptStatus.completed => 'Completed',
+      LearningAttemptStatus.inProgress => 'In progress',
+      LearningAttemptStatus.failed => 'Failed',
+    };
+
+    final statusColor = switch (progress.status) {
+      LearningAttemptStatus.completed => _Palette.mint,
+      LearningAttemptStatus.inProgress => _Palette.goldenYellow,
+      LearningAttemptStatus.failed => _Palette.coral,
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: _Palette.sky.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _Palette.skyDeep),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${_activityTypeLabel(progress.activityType)} · '
+                  '${progress.activityId}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
                     fontWeight: FontWeight.w800,
                     color: _Palette.ink,
                   ),
                 ),
-                SizedBox(height: 4),
-                Text(
-                  'Your achievements and progress will appear here as '
-                  'you learn.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.4,
-                    color: _Palette.inkSoft,
-                  ),
-                ),
-              ],
+              ),
+              const SizedBox(width: 8),
+              _StatusChip(label: statusLabel, color: statusColor),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Score ${progress.score}/${progress.maxScore} · '
+            '${progress.accuracy.round()}% accuracy · '
+            '${progress.starsEarned} star${progress.starsEarned == 1 ? '' : 's'}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 12,
+              height: 1.3,
+              color: _Palette.inkSoft,
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
+          color: _Palette.ink,
+        ),
       ),
     );
   }

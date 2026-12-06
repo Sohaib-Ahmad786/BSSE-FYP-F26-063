@@ -9,6 +9,12 @@ import 'features/auth/screens/signup_screen.dart';
 import 'features/learning/models/child_profile.dart';
 import 'features/learning/screens/child_profiles_screen.dart';
 import 'features/learning/screens/learning_home_screen.dart';
+import 'features/learning/alphabet_learning_screen.dart';
+import 'features/learning/progress/repositories/learning_progress_repository.dart';
+import 'features/learning/tracing/screens/tracing_categories_screen.dart';
+import 'features/learning/tracing/screens/english_alphabet_selection_screen.dart';
+
+import 'features/games/screens/alphabet_adventure_levels_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -52,6 +58,16 @@ class ToddlArBackendApp extends StatelessWidget {
   }
 }
 
+// -----------------------------------------------------------------------------
+// Shared repository instance.
+// -----------------------------------------------------------------------------
+
+LearningProgressRepository? _sharedProgressRepository;
+
+LearningProgressRepository _getOrCreateProgressRepository() {
+  return _sharedProgressRepository ??= LearningProgressRepository();
+}
+
 // Opens the Child Profiles screen.
 Widget _buildChildProfilesScreen(BuildContext context) {
   return ChildProfilesScreen(
@@ -63,22 +79,125 @@ Widget _buildChildProfilesScreen(BuildContext context) {
 
 // Opens Learning Home with the selected child.
 void _openLearningHome(BuildContext context, ChildProfile child) {
+  final repository = _getOrCreateProgressRepository();
+
   Navigator.of(context).pushReplacement(
     MaterialPageRoute<void>(
       builder: (routeContext) {
         return LearningHomeScreen(
           child: child,
 
-          // Switch Child: return to Child Profiles.
+          // Shared progress repository.
+          progressRepository: repository,
+
+          // Alphabet Adventure navigation.
+          onLearnAlphabets: (selectedChild) {
+            _openAlphabetAdventure(routeContext, selectedChild, repository);
+          },
+
+          // Letter Tracing navigation.
+          onLetterTracing: (selectedChild) {
+            _openTracingCategories(routeContext, selectedChild, repository);
+          },
+
+          // Switch Child.
           onSwitchChild: (selectedChild) {
             _openChildProfiles(routeContext);
           },
 
-          // Parent Area: return to Child Profiles.
+          // Parent Area.
           onNavigateToParentArea: (selectedChild) {
             _openChildProfiles(routeContext);
           },
         );
+      },
+    ),
+  );
+}
+
+// Opens Tracing Categories for the selected child.
+void _openTracingCategories(
+  BuildContext context,
+  ChildProfile child,
+  LearningProgressRepository repository,
+) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (routeContext) {
+        return TracingCategoriesScreen(
+          child: child,
+          progressRepository: repository,
+          // Category selection. Only English Alphabets has a real
+          // destination today; Counting and Urdu remain on their friendly
+          // "coming soon" SnackBar until those tracing screens exist.
+          onCategorySelected: (category) {
+            switch (category) {
+              case TracingCategory.englishAlphabets:
+                _openEnglishAlphabetSelection(routeContext, child);
+                break;
+
+              case TracingCategory.counting:
+              case TracingCategory.urdu:
+                ScaffoldMessenger.of(routeContext)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        '${category.title} tracing is coming soon!',
+                      ),
+                      behavior: SnackBarBehavior.floating,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  );
+                break;
+            }
+          },
+        );
+      },
+    ),
+  );
+}
+
+// Opens the English Alphabet Selection screen for the selected child.
+void _openEnglishAlphabetSelection(BuildContext context, ChildProfile child) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (routeContext) {
+        return EnglishAlphabetSelectionScreen(child: child);
+      },
+    ),
+  );
+}
+
+// Opens Alphabet Adventure for the selected child.
+void _openAlphabetAdventure(
+  BuildContext context,
+  ChildProfile child,
+  LearningProgressRepository repository,
+) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (routeContext) {
+        return AlphabetAdventureLevelsScreen(
+          child: child,
+          learningProgressRepository: repository,
+          onClassicPractice: () {
+            _openAlphabetLearning(routeContext, child);
+          },
+        );
+      },
+    ),
+  );
+}
+
+// Opens the existing Alphabet Learning (Classic Practice).
+void _openAlphabetLearning(BuildContext context, ChildProfile child) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (routeContext) {
+        return AlphabetLearningScreen(child: child);
       },
     ),
   );
