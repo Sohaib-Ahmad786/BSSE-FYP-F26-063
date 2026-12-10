@@ -13,6 +13,7 @@ import 'features/learning/alphabet_learning_screen.dart';
 import 'features/learning/progress/repositories/learning_progress_repository.dart';
 import 'features/learning/tracing/screens/tracing_categories_screen.dart';
 import 'features/learning/tracing/screens/english_alphabet_selection_screen.dart';
+import 'features/learning/tracing/screens/letter_tracing_screen.dart';
 
 import 'features/games/screens/alphabet_adventure_levels_screen.dart';
 
@@ -33,7 +34,6 @@ class ToddlArBackendApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       title: 'Toddl-AR',
       initialRoute: '/login',
-
       routes: {
         '/login': (context) => LoginScreen(
           onGoToSignup: () {
@@ -44,14 +44,12 @@ class ToddlArBackendApp extends StatelessWidget {
                 .pushNamedAndRemoveUntil('/home', (route) => false);
           },
         ),
-
         '/signup': (context) => SignupScreen(
           onGoToLogin: () {
             Navigator.of(context)
                 .pushNamedAndRemoveUntil('/login', (route) => false);
           },
         ),
-
         '/home': (context) => _buildChildProfilesScreen(context),
       },
     );
@@ -127,9 +125,9 @@ void _openTracingCategories(
         return TracingCategoriesScreen(
           child: child,
           progressRepository: repository,
-          // Category selection. Only English Alphabets has a real
-          // destination today; Counting and Urdu remain on their friendly
-          // "coming soon" SnackBar until those tracing screens exist.
+
+          // Category selection.
+          // Only English Alphabets has a real destination today.
           onCategorySelected: (category) {
             switch (category) {
               case TracingCategory.englishAlphabets:
@@ -165,7 +163,35 @@ void _openEnglishAlphabetSelection(BuildContext context, ChildProfile child) {
   Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (routeContext) {
-        return EnglishAlphabetSelectionScreen(child: child);
+        return EnglishAlphabetSelectionScreen(
+          child: child,
+          onLetterSelected: (letter) {
+            // Letter A opens the actual tracing screen.
+            if (letter == 'A') {
+              Navigator.of(routeContext).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      LetterTracingScreen(child: child, letter: letter),
+                ),
+              );
+
+              return;
+            }
+
+            // Other letters are not implemented yet.
+            ScaffoldMessenger.of(routeContext)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text('Tracing "$letter" is coming soon!'),
+                  behavior: SnackBarBehavior.floating,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              );
+          },
+        );
       },
     ),
   );
