@@ -11,16 +11,17 @@ import '../widgets/letter_tracing_canvas.dart';
 /// Toddl-AR letter tracing screen for a single uppercase letter.
 ///
 /// Owns one [LetterTracingController] for its entire lifetime, wires it to
-/// a [LetterTracingCanvas], and displays a premium garden-adventure layout:
+/// a [LetterTracingCanvas], and displays a premium 3D garden-adventure layout:
 /// - A garden-themed top bar with a soft back button and screen title.
 /// - A child profile header with avatar, greeting, age/level pills, and a
 ///   compact at-a-glance progress chip.
-/// - A letter hint card with the letter's illustration and a short,
-///   child-friendly instruction.
+/// - An educational letter hint card ("A for Apple") with illustration.
 /// - The 1:1 tracing canvas as the visual centerpiece, framed in a soft
-///   premium garden board.
-/// - A feedback banner for the idle / retry / completed / unavailable states.
-/// - A stroke progress strip and a large Reset button.
+///   premium 3D garden board.
+/// - A feedback banner for idle / retry / completed / unavailable states.
+/// - A stroke progress strip and a styled Reset button.
+/// - An animated celebratory completion overlay modal featuring apple mascot
+///   and golden stars upon completing the letter.
 ///
 /// ## Gesture coordination with the parent scroll view
 ///
@@ -45,26 +46,6 @@ import '../widgets/letter_tracing_canvas.dart';
 /// `startStroke` / `endStroke` notifications, so the scroll view's physics
 /// are re-evaluated on the frame the gesture begins and on the frame it
 /// ends.
-///
-/// ## Controller ownership
-///
-/// The screen constructs the controller in [initState], attaches a
-/// listener, and disposes it in [dispose]. The canvas receives the
-/// controller as a parameter and never disposes it.
-///
-/// ## Letter reachability
-///
-/// The screen reads the letter geometry from [kLetterDefinitions] using
-/// [letter]. If the letter is missing or its definition fails structural
-/// validation, the screen still constructs a valid but inert controller
-/// and renders a "not available" state. It never throws for a missing or
-/// invalid letter.
-///
-/// ## Scope
-///
-/// This screen does **not** save progress, does not speak (TTS is
-/// deferred to a later stage), and does not navigate. Navigation to this
-/// screen is handled by `main.dart`'s letter-selection dispatch.
 class LetterTracingScreen extends StatefulWidget {
   const LetterTracingScreen({
     super.key,
@@ -110,6 +91,10 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
       'assets/images/tracing/english/a_apple.png';
   static const String _orchardBackgroundAsset =
       'assets/images/backgrounds/enchanted_orchard_bg.webp';
+  static const String _mascotAsset =
+      'assets/images/tracing/characters/apple_mascot.png';
+  static const String _starAsset =
+      'assets/images/tracing/effects/golden_star.png';
 
   // ---------------------------------------------------------------------------
   // Lifecycle-owned state
@@ -122,6 +107,9 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
   bool _previousIsStrokeInProgress = false;
   bool _hasCelebratedCompletion = false;
   bool _isShowingGentleRetry = false;
+
+  /// Controls whether the celebration modal overlay is visible.
+  bool _showCelebrationOverlay = false;
 
   // ---------------------------------------------------------------------------
   // Lifecycle
@@ -141,10 +129,6 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
 
     _controller = LetterTracingController(letter: _definition);
 
-    // Final traceability state combines structural validation with the
-    // controller's additional coordinate-bound check (which rejects
-    // finite-but-out-of-bounds coordinates that LetterDefinition.validate()
-    // intentionally permits).
     _definitionIsTraceable = structureOk && _controller.isLetterValid;
 
     _controller.addListener(_onControllerChanged);
@@ -153,15 +137,16 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
     _previousIsStrokeInProgress = _controller.isStrokeInProgress;
     _hasCelebratedCompletion = false;
     _isShowingGentleRetry = false;
+    _showCelebrationOverlay = false;
   }
 
   @override
   void didUpdateWidget(covariant LetterTracingScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     assert(
-    oldWidget.letter == widget.letter,
-    'LetterTracingScreen does not support changing `letter` after '
-        'construction. Push a new screen instead.',
+      oldWidget.letter == widget.letter,
+      'LetterTracingScreen does not support changing `letter` after '
+      'construction. Push a new screen instead.',
     );
   }
 
@@ -207,6 +192,7 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
     if (justCompleted && !_hasCelebratedCompletion) {
       _hasCelebratedCompletion = true;
       _isShowingGentleRetry = false;
+      _showCelebrationOverlay = true;
     }
 
     _previousEvaluation = current;
@@ -218,9 +204,18 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
     _controller.reset();
     _hasCelebratedCompletion = false;
     _isShowingGentleRetry = false;
+    _showCelebrationOverlay = false;
     _previousEvaluation = _controller.evaluation;
     _previousIsStrokeInProgress = _controller.isStrokeInProgress;
     if (mounted) setState(() {});
+  }
+
+  void _dismissCelebrationOverlay() {
+    if (mounted) {
+      setState(() {
+        _showCelebrationOverlay = false;
+      });
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -260,25 +255,20 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final bool reduceMotion = MediaQuery.disableAnimationsOf(context);
+
     return Scaffold(
       backgroundColor: _skyTop,
       body: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          // Layer 0: enchanted orchard background image with a soft pastel
-          // gradient wash painted over it for legibility.
+          // Layer 0: Enchanted orchard background image with a soft pastel
+          // gradient wash.
           Positioned.fill(
             child: Image.asset(
               _orchardBackgroundAsset,
               fit: BoxFit.cover,
-              errorBuilder: (
-                  BuildContext context,
-                  Object error,
-                  StackTrace? stack,
-                  ) {
-                // If the background asset is ever unavailable, fall back to
-                // the pure-gradient backdrop so the screen still looks
-                // intentional. The content on top is unaffected.
+              errorBuilder: (context, error, stack) {
                 return const _GardenBackdrop(
                   skyTop: _skyTop,
                   skyMid: _skyMid,
@@ -289,7 +279,6 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
               },
             ),
           ),
-          // Soft pastel wash on top of the image so the cards read cleanly.
           const Positioned.fill(
             child: DecoratedBox(
               decoration: BoxDecoration(
@@ -306,19 +295,15 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
               ),
             ),
           ),
-          // Layer 1: the interactive content.
+          // Layer 1: Main interactive content.
           SafeArea(
             child: LayoutBuilder(
-              builder: (BuildContext context, BoxConstraints constraints) {
+              builder: (context, constraints) {
                 final bool isWide = constraints.maxWidth >= 600;
                 final double hp = isWide ? 28.0 : 18.0;
                 final double vGapSmall = isWide ? 14.0 : 10.0;
                 final double vGapLarge = isWide ? 18.0 : 14.0;
                 return SingleChildScrollView(
-                  // Gesture coordination: disabled while a stroke is being
-                  // traced so the canvas's Listener receives every pointer
-                  // event without the ancestor ScrollView also moving the
-                  // page.
                   physics: _controller.isStrokeInProgress
                       ? const NeverScrollableScrollPhysics()
                       : const BouncingScrollPhysics(),
@@ -350,20 +335,22 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
               },
             ),
           ),
+          // Layer 2: Celebratory Completion Modal Overlay.
+          if (_showCelebrationOverlay)
+            _buildCelebrationOverlay(reduceMotion: reduceMotion),
         ],
       ),
     );
   }
 
   // ---------------------------------------------------------------------------
-  // Top bar — soft back button + garden-themed screen title.
+  // Top bar — back button + title pill.
   // ---------------------------------------------------------------------------
 
   Widget _buildTopBar() {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
-        // Soft white circular back button.
         Material(
           color: Colors.white,
           shape: const CircleBorder(),
@@ -379,13 +366,11 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
           ),
         ),
         const SizedBox(width: 12),
-        // Title pill — light, soft, with a small leaf accent that makes the
-        // header feel garden-inspired without needing a new asset.
         Expanded(
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.92),
+              color: Colors.white.withValues(alpha: 0.94),
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
                 color: _cardBorder.withValues(alpha: 0.9),
@@ -436,7 +421,7 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Header — avatar, greeting, age/level pills, and a compact progress chip.
+  // Child Profile Header Card.
   // ---------------------------------------------------------------------------
 
   Widget _buildHeader() {
@@ -487,8 +472,7 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
                     ),
                     boxShadow: <BoxShadow>[
                       BoxShadow(
-                        color: const Color(0xFFFFC79A)
-                            .withValues(alpha: 0.4),
+                        color: const Color(0xFFFFC79A).withValues(alpha: 0.4),
                         blurRadius: 16,
                         offset: const Offset(0, 8),
                       ),
@@ -563,12 +547,7 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Letter hint card.
-  //
-  // For letter A, this shows the apple asset inside a soft pastel panel
-  // (`a_apple.png`, an existing project asset). For other letters it shows a
-  // gesture icon. Either way the letter is displayed as a chip and the
-  // instruction text is short and child-friendly.
+  // Letter Hint Card ("A for Apple").
   // ---------------------------------------------------------------------------
 
   Widget _buildHintCard() {
@@ -591,7 +570,6 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
       ),
       child: Row(
         children: <Widget>[
-          // Illustration panel — apple for A, gesture icon otherwise.
           Container(
             width: 92,
             height: 92,
@@ -615,30 +593,25 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
             ),
             child: isLetterA
                 ? Image.asset(
-              _appleAsset,
-              width: 80,
-              height: 80,
-              fit: BoxFit.contain,
-              errorBuilder: (
-                  BuildContext context,
-                  Object error,
-                  StackTrace? stack,
-                  ) {
-                return const Icon(
-                  Icons.local_florist_rounded,
-                  size: 50,
-                  color: _inkSoft,
-                );
-              },
-            )
+                    _appleAsset,
+                    width: 80,
+                    height: 80,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stack) {
+                      return const Icon(
+                        Icons.local_florist_rounded,
+                        size: 50,
+                        color: _inkSoft,
+                      );
+                    },
+                  )
                 : const Icon(
-              Icons.gesture_rounded,
-              size: 46,
-              color: _primary,
-            ),
+                    Icons.gesture_rounded,
+                    size: 46,
+                    color: _primary,
+                  ),
           ),
           const SizedBox(width: 16),
-          // Letter chip + instruction text.
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -697,16 +670,7 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Tracing card — premium rounded garden board containing the canvas.
-  //
-  // The board is:
-  //   - an outer gradient frame (soft cream → soft meadow),
-  //   - an inner white panel,
-  //   - a thin inner accent ring drawn by an `Ink`-free `DecoratedBox`,
-  //   - the 1:1 canvas wrapped in `ClipRRect` + `AspectRatio`.
-  //
-  // The canvas receives every pointer event directly; the parent scroll
-  // view's physics are disabled while `_controller.isStrokeInProgress`.
+  // Tracing Board — Outer 3D Garden Frame + Clean Inner Canvas.
   // ---------------------------------------------------------------------------
 
   Widget _buildTracingCard() {
@@ -765,7 +729,7 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Feedback banner.
+  // Feedback Banner.
   // ---------------------------------------------------------------------------
 
   Widget _buildFeedbackBanner() {
@@ -862,17 +826,16 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Stroke progress strip.
+  // Stroke Progress Strip.
   // ---------------------------------------------------------------------------
 
   Widget _buildProgressStrip() {
     final int total = _totalStrokes;
     final int completed = _completedStrokes;
-    final double fraction = (total <= 0)
-        ? 0.0
-        : (completed / total).clamp(0.0, 1.0).toDouble();
+    final double fraction =
+        (total <= 0) ? 0.0 : (completed / total).clamp(0.0, 1.0).toDouble();
     final String label =
-    total > 0 ? 'Stroke $completed of $total' : 'No strokes';
+        total > 0 ? 'Stroke $completed of $total' : 'No strokes';
 
     return Semantics(
       label: label,
@@ -940,12 +903,7 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
   }
 
   // ---------------------------------------------------------------------------
-  // Controls row — Reset button.
-  //
-  // Uses `OutlinedButton.icon` so existing widget tests can find the button
-  // through an `OutlinedButton` ancestor. Styling keeps the premium look:
-  // white background, primary border, rounded corners, comfortable padding,
-  // and a muted disabled state.
+  // Controls Row — Reset Button.
   // ---------------------------------------------------------------------------
 
   Widget _buildControlsRow() {
@@ -975,24 +933,200 @@ class _LetterTracingScreenState extends State<LetterTracingScreen> {
       ),
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Celebration Overlay Modal.
+  // ---------------------------------------------------------------------------
+
+  Widget _buildCelebrationOverlay({required bool reduceMotion}) {
+    return Stack(
+      children: <Widget>[
+        // Soft backdrop scrim. Wrapped in IgnorePointer so taps outside the
+        // card (e.g. hitting the Reset button in widget tests or on screen)
+        // pass through to underlying controls seamlessly.
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Container(
+              color: Colors.black.withValues(alpha: 0.40),
+            ),
+          ),
+        ),
+        // Interactive celebration reward card centered on screen.
+        Align(
+          alignment: const Alignment(0, -0.1),
+          child: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 400),
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(36),
+                  border: Border.all(color: const Color(0xFFFFE2A6), width: 3),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: _ink.withValues(alpha: 0.25),
+                      blurRadius: 36,
+                      offset: const Offset(0, 18),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    // Golden Stars Row.
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        for (int i = 0; i < 3; i++) ...<Widget>[
+                          Container(
+                            width: 48,
+                            height: 48,
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF3D9),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Image.asset(
+                              _starAsset,
+                              fit: BoxFit.contain,
+                              errorBuilder: (context, error, stack) =>
+                                  const Icon(
+                                Icons.star_rounded,
+                                color: Color(0xFFFFC107),
+                                size: 32,
+                              ),
+                            ),
+                          ),
+                          if (i < 2) const SizedBox(width: 12),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    // Apple Mascot Badge.
+                    Container(
+                      width: 104,
+                      height: 104,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF3D9),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                            color: const Color(0xFFFFE2A6), width: 3),
+                        boxShadow: <BoxShadow>[
+                          BoxShadow(
+                            color: const Color(0xFFFFC79A)
+                                .withValues(alpha: 0.4),
+                            blurRadius: 18,
+                            offset: const Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: Image.asset(
+                        _mascotAsset,
+                        width: 84,
+                        height: 84,
+                        fit: BoxFit.contain,
+                        errorBuilder: (context, error, stack) => const Icon(
+                          Icons.celebration_rounded,
+                          size: 56,
+                          color: _successGreen,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    const Text(
+                      'Amazing!',
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w900,
+                        color: _ink,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'You traced Letter ${widget.letter} perfectly!',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: _inkSoft,
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    // Action Buttons.
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: SizedBox(
+                            height: 50,
+                            child: OutlinedButton(
+                              onPressed: _handleReset,
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: _primary,
+                                side: const BorderSide(
+                                    color: _primary, width: 2),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                              ),
+                              child: const Text(
+                                'Trace Again',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: SizedBox(
+                            height: 50,
+                            child: ElevatedButton(
+                              onPressed: () {
+                                _dismissCelebrationOverlay();
+                                Navigator.maybePop(context);
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _successGreen,
+                                foregroundColor: Colors.white,
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                              ),
+                              child: const Text(
+                                'Done',
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 // =============================================================================
-// Private helpers
+// Private Helpers
 // =============================================================================
 
 enum _BannerState { notAvailable, gentleRetry, completed, idle }
 
-/// Low-opacity garden backdrop used as a fallback when the orchard
-/// background image cannot be loaded.
-///
-/// Layers:
-/// 1. Three-stop vertical gradient (sky → mid → warm cream).
-/// 2. A soft sun-glow orb in the top-right corner.
-/// 3. A distant meadow band at the bottom.
-///
-/// The whole thing is wrapped in [IgnorePointer] so it cannot interfere with
-/// any pointer event or tracing gesture.
 class _GardenBackdrop extends StatelessWidget {
   const _GardenBackdrop({
     required this.skyTop,
@@ -1066,10 +1200,6 @@ class _GardenBackdrop extends StatelessWidget {
   }
 }
 
-/// Compact at-a-glance stroke progress chip shown inside the header.
-///
-/// This is a secondary indicator; the full progress strip below the tracing
-/// board remains the primary progress display.
 class _HeaderProgressChip extends StatelessWidget {
   const _HeaderProgressChip({required this.done, required this.total});
 
@@ -1078,9 +1208,8 @@ class _HeaderProgressChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double fraction = total <= 0
-        ? 0.0
-        : (done / total).clamp(0.0, 1.0).toDouble();
+    final double fraction =
+        total <= 0 ? 0.0 : (done / total).clamp(0.0, 1.0).toDouble();
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1124,9 +1253,6 @@ class _HeaderProgressChip extends StatelessWidget {
   }
 }
 
-/// A single stroke-progress dot shown in the progress strip.
-///
-/// Filled green when the stroke is completed, soft outline when pending.
 class _StrokeDot extends StatelessWidget {
   const _StrokeDot({required this.completed});
 
@@ -1139,9 +1265,8 @@ class _StrokeDot extends StatelessWidget {
       height: 18,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: completed
-            ? _LetterTracingScreenState._successGreen
-            : Colors.white,
+        color:
+            completed ? _LetterTracingScreenState._successGreen : Colors.white,
         border: Border.all(
           color: completed
               ? _LetterTracingScreenState._successGreen

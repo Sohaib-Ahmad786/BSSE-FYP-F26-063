@@ -338,35 +338,35 @@ class _LetterTracingPainter extends CustomPainter {
   // supplied base color.
   // ---------------------------------------------------------------------------
   static const Color _defaultBase = Color(0xFFE8F4FF);
-  static const Color _gradientEndWarm = Color(0xFFFFF4E6);
+  static const Color _gradientEndWarm = Color(0xFFFFF6ED);
   static const Color _sunGlowWarm = Color(0xFFFFF3C4);
   static const Color _meadowGreenSoft = Color(0xFFE4F3DF);
   static const Color _horizonGreen = Color(0xFFD9EEDB);
   static const Color _horizonGreenDeep = Color(0xFFC7E3CC);
 
-  // Guides — cooler, slightly darker slate so both active and inactive
-  // paths read cleanly against the pastel sky.
-  static const Color _guideSlateInactive = Color(0xFFC4CDDD);
-  static const Color _guideSlateActive = Color(0xFFA6B2C4);
-  static const Color _guideActiveHighlight = Color(0x66FFFFFF);
+  // Guides — cool slate tones engineered for high contrast between active
+  // and inactive strokes against the pastel sky backdrop.
+  static const Color _guideSlateInactive = Color(0xFFBDC7D9);
+  static const Color _guideSlateActive = Color(0xFF99A7BD);
+  static const Color _guideActiveHighlight = Color(0x80FFFFFF);
 
-  // Start dot — a deeper, more saturated leaf green for the main disk so it
-  // pops against the pastel surface, with a lighter rim highlight.
-  static const Color _startDotHalo = Color(0x3D4CAF50);
-  static const Color _startDotRim = Color(0xFF81C784);
+  // Start dot — a deep, saturated 3D emerald gem for the main disk so it
+  // pops vividly against the pastel surface, with a mint rim highlight.
+  static const Color _startDotHalo = Color(0x444CAF50);
+  static const Color _startDotRim = Color(0xFFA5D6A7);
   static const Color _startDotOuter = Color(0xFF4CAF50);
-  static const Color _startDotInner = Color(0xFF388E3C);
+  static const Color _startDotInner = Color(0xFF2E7D32);
 
-  // Chevron — a friendly blue with a subtle darker rim.
-  static const Color _chevron = Color(0xFF5C9CF5);
-  static const Color _chevronShadow = Color(0x335C9CF5);
+  // Chevron — a friendly royal blue with a subtle drop shadow.
+  static const Color _chevron = Color(0xFF4A90E2);
+  static const Color _chevronShadow = Color(0x3B2C5DA8);
 
-  // Tracing ink — a coherent green scale for the active / completed /
-  // defensive states, with a soft highlight layer on the active stroke.
-  static const Color _inkShadow = Color(0xFF2F7D35);
+  // Tracing ink — a vibrant emerald green scale for active and completed
+  // states, with a soft specular highlight layer on active strokes.
+  static const Color _inkShadow = Color(0xFF2E7D32);
   static const Color _inkCore = Color(0xFF4CAF50);
-  static const Color _inkHighlight = Color(0x44FFFFFF);
-  static const Color _inkCompleted = Color(0xFF5FBF6E);
+  static const Color _inkHighlight = Color(0x55FFFFFF);
+  static const Color _inkCompleted = Color(0xFF43A047);
   static const Color _inkDefensive = Color(0xFF2B3A55);
 
   static const Color _invalidText = Color(0xFF7A879C);
@@ -516,15 +516,13 @@ class _LetterTracingPainter extends CustomPainter {
       final Path path = _pathForStroke(stroke, size);
 
       if (isActive) {
-        // Active guide: a soft slate path with a subtle inner white
-        // highlight to give a gentle dimensional feel. Slightly reduced
-        // width compared to the previous version so the child's ink does
-        // not get buried underneath a heavy guide.
+        // Active guide: a crisp slate path with a soft translucent inner
+        // white highlight track to give a refined dimensional feel.
         _paintSmoothPath(
           canvas: canvas,
           path: path,
           color: _guideSlateActive,
-          strokeWidth: 10.0,
+          strokeWidth: 10.5,
         );
         _paintSmoothPath(
           canvas: canvas,
@@ -533,19 +531,19 @@ class _LetterTracingPainter extends CustomPainter {
           strokeWidth: 3.5,
         );
 
-        // Prominent pulsing green start dot at the true start point.
+        // Prominent pulsing 3D green start dot at the true start point.
         final Offset start = _toOffset(stroke.startPoint, size);
         _paintStartDot(canvas, start, startDotPulse);
 
-        // Filled blue chevron near the start, oriented by firstDirection.
+        // 3D filled blue chevron near the start, oriented by firstDirection.
         _paintDirectionArrow(canvas, stroke, start, size);
       } else {
-        // Inactive guide: thin, smooth, muted slate.
+        // Inactive guide: thin, smooth, secondary muted slate.
         _paintSmoothPath(
           canvas: canvas,
           path: path,
           color: _guideSlateInactive,
-          strokeWidth: 5.0,
+          strokeWidth: 5.5,
         );
       }
     }
@@ -565,9 +563,7 @@ class _LetterTracingPainter extends CustomPainter {
       final Path path = _pathForPoints(points, size);
 
       if (isCompleted) {
-        // Completed stroke: single solid green, clean. Width matches the
-        // active stroke's core ink so the trace reads as a continuation,
-        // not a thinner or thicker sibling.
+        // Completed stroke: single solid vibrant green, clean and smooth.
         _paintSmoothPath(
           canvas: canvas,
           path: path,
@@ -575,15 +571,13 @@ class _LetterTracingPainter extends CustomPainter {
           strokeWidth: 11.0,
         );
       } else if (isActive) {
-        // Active in-progress: a controlled three-layer ink that reads as
-        // smooth and deliberate rather than over-thick or messy. The
-        // total footprint is slightly narrower than the previous version
-        // so it does not visually overwhelm the guide path.
+        // Active in-progress: a controlled three-layer magic ink that reads
+        // as smooth and deliberate.
         _paintSmoothPath(
           canvas: canvas,
           path: path,
           color: _inkShadow,
-          strokeWidth: 13.0,
+          strokeWidth: 13.5,
         );
         _paintSmoothPath(
           canvas: canvas,

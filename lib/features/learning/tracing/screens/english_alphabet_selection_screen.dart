@@ -7,17 +7,19 @@ import '../../models/child_profile.dart';
 /// Toddl-AR Letter Tracing — English Alphabet Selection screen.
 ///
 /// Presents all 26 uppercase English letters in a responsive, picture-based
-/// grid so the child can pick one letter to start tracing.
+/// 3D cartoon garden grid so the child can explore the alphabet and pick a
+/// letter to start tracing.
 ///
 /// Each tile shows:
-/// - A large uppercase letter.
+/// - A large uppercase letter with vibrant color-coding.
+/// - An active visual indicator for available letters (Letter A).
 /// - A 3D cartoon illustration for the letter's word.
 /// - The English word below the illustration.
 ///
 /// Responsibilities (UI only):
 /// - Receive the actual selected [ChildProfile] via the constructor.
 /// - Show the child's name and age in a friendly header.
-/// - Present A–Z as large, tappable cards.
+/// - Present A–Z as large, tappable 3D cards.
 /// - Invoke [onLetterSelected] with the chosen uppercase letter.
 ///
 /// This screen does NOT:
@@ -25,8 +27,7 @@ import '../../models/child_profile.dart';
 /// - Save progress.
 /// - Push a destination screen or register a route. Navigation is the
 ///   parent's responsibility via [onLetterSelected]. When no callback is
-///   supplied, a friendly "coming soon" SnackBar is shown — matching the
-///   existing pattern already used in `LearningHomeScreen`.
+///   supplied, a friendly "coming soon" SnackBar is shown.
 class EnglishAlphabetSelectionScreen extends StatefulWidget {
   const EnglishAlphabetSelectionScreen({
     super.key,
@@ -44,8 +45,7 @@ class EnglishAlphabetSelectionScreen extends StatefulWidget {
   /// the real tracing experience for that letter — this widget never
   /// invents a route.
   ///
-  /// When null, a friendly "coming soon" SnackBar is shown instead, which
-  /// keeps behavior consistent with `LearningHomeScreen._handleChildCallback`.
+  /// When null, a friendly "coming soon" SnackBar is shown instead.
   final ValueChanged<String>? onLetterSelected;
 
   @override
@@ -63,6 +63,7 @@ class _LetterEntry {
     required this.letter,
     required this.word,
     required this.assetPath,
+    this.isTraceable = false,
   });
 
   /// The uppercase letter, e.g. 'A'.
@@ -74,15 +75,19 @@ class _LetterEntry {
   /// Exact path for the illustration asset, e.g.
   /// `assets/images/tracing/english/a_apple.png`.
   final String assetPath;
+
+  /// Whether active interactive tracing definition exists today (Letter A).
+  final bool isTraceable;
 }
 
-/// The full A–Z dataset with the exact asset naming convention
+/// The full A–Z dataset with exact asset paths under
 /// `assets/images/tracing/english/<lowercase-letter>_<lowercase-word>.png`.
 const List<_LetterEntry> _alphabet = <_LetterEntry>[
   _LetterEntry(
     letter: 'A',
     word: 'Apple',
     assetPath: 'assets/images/tracing/english/a_apple.png',
+    isTraceable: true,
   ),
   _LetterEntry(
     letter: 'B',
@@ -218,19 +223,20 @@ const List<_LetterEntry> _alphabet = <_LetterEntry>[
 class _EnglishAlphabetSelectionScreenState
     extends State<EnglishAlphabetSelectionScreen>
     with SingleTickerProviderStateMixin {
-  // ---------------------------------------------------------------------------
-  // Palette — matches the Toddl-AR visual language.
-  // ---------------------------------------------------------------------------
-  static const Color _sky = Color(0xFFEAF6FF);
+  // Palette — refined Toddl-AR pastel garden language.
+  static const Color _skyTop = Color(0xFFE8F4FF);
+  static const Color _skyMid = Color(0xFFF4F0FF);
+  static const Color _skyBottom = Color(0xFFFFF4E6);
   static const Color _skyDeep = Color(0xFFCDE8FF);
-  static const Color _ink = Color(0xFF1F2A44);
-  static const Color _inkSoft = Color(0xFF64708A);
-  static const Color _primary = Color(0xFF3A7BD5);
+  static const Color _ink = Color(0xFF2B3A55);
+  static const Color _inkSoft = Color(0xFF7A879C);
+  static const Color _primary = Color(0xFF5C9CF5);
+  static const Color _accentGreen = Color(0xFF5FBF6E);
   static const Color _white = Colors.white;
 
-  // ---------------------------------------------------------------------------
-  // Animations
-  // ---------------------------------------------------------------------------
+  static const String _orchardBackgroundAsset =
+      'assets/images/backgrounds/enchanted_orchard_bg.webp';
+
   late final AnimationController _entrance;
   late final Animation<double> _fade;
   late final Animation<Offset> _slide;
@@ -240,14 +246,22 @@ class _EnglishAlphabetSelectionScreenState
     super.initState();
     _entrance = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 380),
+      duration: const Duration(milliseconds: 420),
     );
     _fade = CurvedAnimation(parent: _entrance, curve: Curves.easeOutCubic);
     _slide = Tween<Offset>(
-      begin: const Offset(0, 0.04),
+      begin: const Offset(0, 0.05),
       end: Offset.zero,
     ).animate(CurvedAnimation(parent: _entrance, curve: Curves.easeOutCubic));
     _entrance.forward();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _entrance.value = 1.0;
+    }
   }
 
   @override
@@ -264,15 +278,25 @@ class _EnglishAlphabetSelectionScreenState
     return raw.isEmpty ? 'Little Learner' : raw;
   }
 
+  String _levelDescription(LearningLevel level) {
+    switch (level) {
+      case LearningLevel.levelOne:
+        return 'Level 1 (Ages 2–3)';
+      case LearningLevel.levelTwo:
+        return 'Level 2 (Age 4)';
+      case LearningLevel.levelThree:
+        return 'Level 3 (Age 5)';
+    }
+  }
+
   void _handleLetterTap(_LetterEntry entry) {
     final callback = widget.onLetterSelected;
     if (callback != null) {
       callback(entry.letter);
       return;
     }
-    // No callback wired yet. Match LearningHomeScreen's existing pattern:
-    // a friendly "coming soon" SnackBar rather than crashing or
-    // fabricating a route.
+
+    // Fallback when no parent callback is attached.
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -280,7 +304,7 @@ class _EnglishAlphabetSelectionScreenState
           content: Text('Tracing "${entry.letter}" is coming soon!'),
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
           ),
         ),
       );
@@ -292,136 +316,306 @@ class _EnglishAlphabetSelectionScreenState
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: _sky,
-      appBar: AppBar(
-        backgroundColor: _sky,
-        elevation: 0,
-        iconTheme: const IconThemeData(color: _ink),
-        title: const Text(
-          'Choose a Letter',
-          style: TextStyle(fontWeight: FontWeight.w800, color: _ink),
-        ),
-      ),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final double width = constraints.maxWidth;
-            final double hp = width >= 700 ? 28.0 : 20.0;
+      backgroundColor: _skyTop,
+      body: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          // Layer 0: Enchanted orchard background image with pastel wash.
+          Positioned.fill(
+            child: Image.asset(
+              _orchardBackgroundAsset,
+              fit: BoxFit.cover,
+              errorBuilder: (context, error, stackTrace) {
+                return Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: <Color>[_skyTop, _skyMid, _skyBottom],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: <Color>[
+                    Color(0x66E8F4FF),
+                    Color(0x99F4F0FF),
+                    Color(0xCCFFF4E6),
+                  ],
+                  stops: <double>[0.0, 0.45, 1.0],
+                ),
+              ),
+            ),
+          ),
+          // Layer 1: Interactive content.
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final double width = constraints.maxWidth;
+                final double hp = width >= 700 ? 28.0 : 18.0;
 
-            // Responsive column count:
-            //   • small phones (< 360): 2 columns
-            //   • phones (360–599): 3 columns
-            //   • large phones / small tablets (600–899): 4 columns
-            //   • tablets (≥ 900): 5 columns
-            final int columns;
-            if (width < 360) {
-              columns = 2;
-            } else if (width < 600) {
-              columns = 3;
-            } else if (width < 900) {
-              columns = 4;
-            } else {
-              columns = 5;
-            }
+                // Responsive column layout:
+                // Small phones (< 360): 2 cols
+                // Phones (360–599): 3 cols
+                // Large phones / small tablets (600–899): 4 cols
+                // Tablets (≥ 900): 5 cols
+                final int columns;
+                if (width < 360) {
+                  columns = 2;
+                } else if (width < 600) {
+                  columns = 3;
+                } else if (width < 900) {
+                  columns = 4;
+                } else {
+                  columns = 5;
+                }
 
-            return FadeTransition(
-              opacity: _fade,
-              child: SlideTransition(
-                position: _slide,
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(hp, 12, hp, 32),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 900),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: <Widget>[
-                          _buildHeader(),
-                          const SizedBox(height: 22),
-                          _buildSectionHeader(),
-                          const SizedBox(height: 14),
-                          _buildGrid(columns),
-                        ],
+                return FadeTransition(
+                  opacity: _fade,
+                  child: SlideTransition(
+                    position: _slide,
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(hp, 12, hp, 32),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 960),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: <Widget>[
+                              _buildTopBar(),
+                              const SizedBox(height: 14),
+                              _buildHeader(),
+                              const SizedBox(height: 18),
+                              _buildSectionHeader(),
+                              const SizedBox(height: 14),
+                              _buildGrid(columns),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ),
-            );
-          },
-        ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
 
   // ---------------------------------------------------------------------------
-  // Header
+  // Top Bar
   // ---------------------------------------------------------------------------
-  Widget _buildHeader() {
-    final initial = _greetingName.characters.first.toUpperCase();
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: _white,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: _skyDeep),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: _ink.withValues(alpha: 0.05),
-            blurRadius: 16,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Semantics(
-            label: 'Avatar for $_greetingName',
-            child: Container(
-              width: 60,
-              height: 60,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: <Color>[Color(0xFFFFE29A), Color(0xFFFFA69E)],
-                ),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: Text(
-                initial,
-                style: const TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                  color: _ink,
-                ),
-              ),
+  Widget _buildTopBar() {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        // Soft white circular back button.
+        Material(
+          color: _white,
+          shape: const CircleBorder(),
+          elevation: 0,
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () => Navigator.maybePop(context),
+            child: const SizedBox(
+              width: 46,
+              height: 46,
+              child: Icon(Icons.arrow_back_rounded, size: 22, color: _ink),
             ),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+        ),
+        const SizedBox(width: 12),
+        // Title pill with garden leaf icon.
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: BoxDecoration(
+              color: _white.withValues(alpha: 0.94),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: const Color(0xFFE1EAF5)),
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: _ink.withValues(alpha: 0.05),
+                  blurRadius: 12,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
               children: <Widget>[
-                Text(
-                  'Hi, $_greetingName!',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
+                Container(
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFBFE4A8).withValues(alpha: 0.6),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 16,
                     color: _ink,
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Age ${widget.child.ageInYears} · Ready to trace?',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    height: 1.4,
-                    color: _inkSoft,
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'Alphabet Adventure',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: _ink,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Child Header
+  // ---------------------------------------------------------------------------
+  Widget _buildHeader() {
+    final initial = _greetingName.characters.first.toUpperCase();
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: _white,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: const Color(0xFFE1EAF5)),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: _ink.withValues(alpha: 0.06),
+            blurRadius: 20,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Semantics(
+                label: 'Avatar for $_greetingName',
+                child: Container(
+                  width: 68,
+                  height: 68,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: <Color>[Color(0xFFFFE2A6), Color(0xFFF8B0A6)],
+                    ),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(color: _white, width: 2.5),
+                    boxShadow: <BoxShadow>[
+                      BoxShadow(
+                        color: const Color(0xFFFFC79A).withValues(alpha: 0.45),
+                        blurRadius: 16,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Text(
+                    initial,
+                    style: const TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w800,
+                      color: _ink,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      'Hi, $_greetingName!',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                        color: _ink,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Explore and trace letters from A to Z!',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: _inkSoft,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        _Pill(
+                          icon: Icons.cake_rounded,
+                          label: 'Age ${widget.child.ageInYears}',
+                          color: const Color(0xFFB8E6C8),
+                        ),
+                        _Pill(
+                          icon: Icons.school_rounded,
+                          label: _levelDescription(widget.child.learningLevel),
+                          color: const Color(0xFFCFC3F2),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          // Clean progress indicator.
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFE8F4FF),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: const Row(
+              children: <Widget>[
+                Icon(
+                  Icons.stars_rounded,
+                  size: 18,
+                  color: _accentGreen,
+                ),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '1 Letter Ready to Trace (Letter A)',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                      color: _ink,
+                    ),
                   ),
                 ),
               ],
@@ -450,7 +644,7 @@ class _EnglishAlphabetSelectionScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
               Text(
-                'Pick a letter to start tracing',
+                'Choose a Letter',
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w800,
@@ -458,7 +652,7 @@ class _EnglishAlphabetSelectionScreenState
                 ),
               ),
               Text(
-                'Tap any picture below.',
+                'Tap any letter card below to begin.',
                 style: TextStyle(fontSize: 13, color: _inkSoft),
               ),
             ],
@@ -472,10 +666,6 @@ class _EnglishAlphabetSelectionScreenState
   // Grid
   // ---------------------------------------------------------------------------
   Widget _buildGrid(int columns) {
-    // Use a manual row-based grid so tiles can size to their content
-    // (letter + image + word) without needing a fixed aspect ratio that
-    // would crop the illustration. This avoids overflow on small screens
-    // while keeping a consistent 3-tier hierarchy.
     final List<Widget> rows = <Widget>[];
 
     for (int i = 0; i < _alphabet.length; i += columns) {
@@ -489,19 +679,18 @@ class _EnglishAlphabetSelectionScreenState
                 entry: _alphabet[index],
                 palette: const _LetterTilePalette(
                   white: _white,
-                  sky: _sky,
+                  sky: _skyTop,
                   skyDeep: _skyDeep,
                   ink: _ink,
                   inkSoft: _inkSoft,
                   primary: _primary,
+                  accentGreen: _accentGreen,
                 ),
                 onTap: () => _handleLetterTap(_alphabet[index]),
               ),
             ),
           );
         } else {
-          // Keep the last row's remaining cells balanced by adding empty
-          // spacers of the same width as a real tile.
           rowChildren.add(const Expanded(child: SizedBox.shrink()));
         }
         if (j < columns - 1) {
@@ -524,11 +713,9 @@ class _EnglishAlphabetSelectionScreenState
 }
 
 // =============================================================================
-// Tile palette
+// Tile Palette
 // =============================================================================
 
-/// Small value type to pass the screen palette into the tile without
-/// exposing it as static constants on the public widget.
 class _LetterTilePalette {
   const _LetterTilePalette({
     required this.white,
@@ -537,6 +724,7 @@ class _LetterTilePalette {
     required this.ink,
     required this.inkSoft,
     required this.primary,
+    required this.accentGreen,
   });
 
   final Color white;
@@ -545,10 +733,11 @@ class _LetterTilePalette {
   final Color ink;
   final Color inkSoft;
   final Color primary;
+  final Color accentGreen;
 }
 
 // =============================================================================
-// Letter tile
+// Letter Tile
 // =============================================================================
 
 class _LetterTile extends StatefulWidget {
@@ -572,6 +761,8 @@ class _LetterTileState extends State<_LetterTile> {
   @override
   Widget build(BuildContext context) {
     final palette = widget.palette;
+    final isTraceable = widget.entry.isTraceable;
+
     return Semantics(
       button: true,
       label: '${widget.entry.letter} for ${widget.entry.word}',
@@ -583,18 +774,25 @@ class _LetterTileState extends State<_LetterTile> {
         child: AnimatedScale(
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOut,
-          scale: _pressed ? 0.97 : 1.0,
+          scale: _pressed ? 0.95 : 1.0,
           child: Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               color: palette.white,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: palette.skyDeep),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: isTraceable
+                    ? palette.accentGreen.withValues(alpha: 0.6)
+                    : palette.skyDeep,
+                width: isTraceable ? 2.0 : 1.0,
+              ),
               boxShadow: <BoxShadow>[
                 BoxShadow(
-                  color: palette.ink.withValues(alpha: 0.06),
-                  blurRadius: 14,
-                  offset: const Offset(0, 6),
+                  color: isTraceable
+                      ? palette.accentGreen.withValues(alpha: 0.15)
+                      : palette.ink.withValues(alpha: 0.06),
+                  blurRadius: 16,
+                  offset: const Offset(0, 8),
                 ),
               ],
             ),
@@ -602,23 +800,44 @@ class _LetterTileState extends State<_LetterTile> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                // Large uppercase letter.
-                Center(
-                  child: Text(
-                    widget.entry.letter,
-                    style: TextStyle(
-                      fontSize: 34,
-                      fontWeight: FontWeight.w900,
-                      height: 1.0,
-                      color: palette.primary,
+                // Letter header with active badge for Letter A.
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    Text(
+                      widget.entry.letter,
+                      style: TextStyle(
+                        fontSize: 34,
+                        fontWeight: FontWeight.w900,
+                        height: 1.0,
+                        color: isTraceable ? palette.accentGreen : palette.primary,
+                      ),
                     ),
-                  ),
+                    if (isTraceable) ...<Widget>[
+                      const SizedBox(width: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: palette.accentGreen,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: const Text(
+                          'Trace',
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 6),
-                // Illustration: square area so the 3D cartoon has equal
-                // width and height and never crops. BoxFit.contain keeps
-                // the full illustration visible regardless of the source
-                // aspect ratio.
+                // Illustration area.
                 AspectRatio(
                   aspectRatio: 1,
                   child: LayoutBuilder(
@@ -627,34 +846,26 @@ class _LetterTileState extends State<_LetterTile> {
                       return Container(
                         decoration: BoxDecoration(
                           color: palette.sky,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(16),
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: Image.asset(
                           widget.entry.assetPath,
                           fit: BoxFit.contain,
-                          // Provide a graceful fallback if the asset is
-                          // missing so the tile still looks intentional.
-                          errorBuilder:
-                              (
-                                BuildContext context,
-                                Object error,
-                                StackTrace? stackTrace,
-                              ) {
-                                return _LetterImageFallback(
-                                  letter: widget.entry.letter,
-                                  palette: palette,
-                                  size: side,
-                                );
-                              },
+                          errorBuilder: (context, error, stackTrace) {
+                            return _LetterImageFallback(
+                              letter: widget.entry.letter,
+                              palette: palette,
+                              size: side,
+                            );
+                          },
                         ),
                       );
                     },
                   ),
                 ),
                 const SizedBox(height: 6),
-                // Word label. Ellipsized at one line so long words like
-                // "Xylophone" never overflow on narrow tiles.
+                // Word label.
                 Text(
                   widget.entry.word,
                   textAlign: TextAlign.center,
@@ -662,7 +873,7 @@ class _LetterTileState extends State<_LetterTile> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w800,
                     color: palette.ink,
                   ),
                 ),
@@ -676,13 +887,9 @@ class _LetterTileState extends State<_LetterTile> {
 }
 
 // =============================================================================
-// Fallback
+// Fallback & Supporting Widgets
 // =============================================================================
 
-/// Graceful, on-brand fallback shown when an illustration asset is missing.
-///
-/// Draws a soft accent tile with the uppercase letter and word so the child
-/// can still identify the letter, without ever showing the broken-image icon.
 class _LetterImageFallback extends StatelessWidget {
   const _LetterImageFallback({
     required this.letter,
@@ -697,13 +904,12 @@ class _LetterImageFallback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: <Color>[Color(0xFFEAF6FF), Color(0xFFCDE8FF)],
         ),
-        borderRadius: BorderRadius.circular(14),
       ),
       alignment: Alignment.center,
       padding: const EdgeInsets.all(6),
@@ -722,6 +928,40 @@ class _LetterImageFallback extends StatelessWidget {
               fontSize: size * 0.22,
               fontWeight: FontWeight.w900,
               color: palette.ink,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Pill extends StatelessWidget {
+  const _Pill({required this.icon, required this.label, required this.color});
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(icon, size: 14, color: const Color(0xFF2B3A55)),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF2B3A55),
             ),
           ),
         ],
