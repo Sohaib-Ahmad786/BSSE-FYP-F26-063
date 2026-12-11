@@ -265,15 +265,34 @@ const double _kFirstDirectionMagnitudeTolerance = 0.05;
 
 /// The full letter registry.
 ///
-/// For Stage 1 only `'A'` is populated, and it uses the three-stroke
-/// definition approved in the design review:
+/// For Stage 1 only `'A'` is populated. The three strokes trace in this
+/// order, matching how a child actually writes an uppercase A:
 ///
-/// 1. Apex → bottom-left foot.
-/// 2. Apex → bottom-right foot.
-/// 3. Crossbar, left to right.
+/// 1. **Left diagonal** — bottom-left foot `(0.15, 0.90)` upward to the
+///    apex `(0.50, 0.10)`. The green starting dot appears at the
+///    bottom-left of the letter, where the child's finger naturally
+///    begins. The stroke is a straight diagonal.
+/// 2. **Right diagonal** — apex `(0.50, 0.10)` downward to the
+///    bottom-right foot `(0.85, 0.90)`. Also a straight diagonal.
+/// 3. **Crossbar** — from `(0.28, 0.60)` to `(0.72, 0.60)`, a horizontal
+///    segment at constant `y = 0.60`.
 ///
 /// The coordinates are in normalized [0.0, 1.0]² space, with `(0, 0)` at the
 /// top-left of the square letter area and `(1, 1)` at the bottom-right.
+///
+/// Each stroke's interior points are computed as linear interpolations of
+/// its endpoints at parameter values `i/8` (`i = 1..7`). Every interior
+/// point lies **mathematically** on the line through the stroke's
+/// endpoints, so the diagonals are straight and the crossbar points share
+/// `y = 0.60`. Because `double` values are finite-precision IEEE-754
+/// floats, the literal coordinates are the nearest representable doubles
+/// to the exact mathematical line, so any deviation is bounded by normal
+/// floating-point representation error (~1e-16 in the `[0, 1]` range) and
+/// is well below any visible or evaluation-relevant threshold. The
+/// coordinates are collinear for all practical purposes — they are not
+/// bit-exact interpolations of the endpoints, because that is not
+/// achievable when the interpolated values themselves must be rounded to
+/// the nearest `double`.
 ///
 /// Adding B–Z later means appending to this map. The evaluator and the
 /// painter are agnostic to which letter they render.
@@ -282,40 +301,57 @@ const Map<String, LetterDefinition> kLetterDefinitions =
       'A': LetterDefinition(
         letter: 'A',
         strokes: <LetterStroke>[
-          // Stroke 1 — left leg: from apex down to bottom-left foot.
+          // Stroke 1 — left diagonal: bottom-left foot up to apex.
+          // Endpoints: (0.15, 0.90) → (0.50, 0.10).
+          // Interior points sampled at t = i/8 (i = 1..7) along the line.
           LetterStroke(
             points: <NormalizedPoint>[
-              NormalizedPoint(0.50, 0.10),
-              NormalizedPoint(0.42, 0.26),
-              NormalizedPoint(0.34, 0.42),
-              NormalizedPoint(0.26, 0.58),
-              NormalizedPoint(0.22, 0.74),
               NormalizedPoint(0.15, 0.90),
+              NormalizedPoint(0.19375, 0.80),
+              NormalizedPoint(0.2375, 0.70),
+              NormalizedPoint(0.28125, 0.60),
+              NormalizedPoint(0.325, 0.50),
+              NormalizedPoint(0.36875, 0.40),
+              NormalizedPoint(0.4125, 0.30),
+              NormalizedPoint(0.45625, 0.20),
+              NormalizedPoint(0.50, 0.10),
             ],
-            // Down-left unit vector: dx = -0.40, dy = +0.92,
-            // magnitude ≈ 1.0032 → within ±0.05 of 1.0.
-            firstDirection: NormalizedPoint(-0.40, 0.92),
+            // Precisely normalized up-right unit vector: dx = +0.400819,
+            // dy = −0.916157, magnitude = 1.0 (to six decimal places).
+            firstDirection: NormalizedPoint(0.400819, -0.916157),
           ),
-          // Stroke 2 — right leg: from apex down to bottom-right foot.
+          // Stroke 2 — right diagonal: apex down to bottom-right foot.
+          // Endpoints: (0.50, 0.10) → (0.85, 0.90).
+          // Interior points sampled at t = i/8 (i = 1..7) along the line.
           LetterStroke(
             points: <NormalizedPoint>[
               NormalizedPoint(0.50, 0.10),
-              NormalizedPoint(0.58, 0.26),
-              NormalizedPoint(0.66, 0.42),
-              NormalizedPoint(0.74, 0.58),
-              NormalizedPoint(0.78, 0.74),
+              NormalizedPoint(0.54375, 0.20),
+              NormalizedPoint(0.5875, 0.30),
+              NormalizedPoint(0.63125, 0.40),
+              NormalizedPoint(0.675, 0.50),
+              NormalizedPoint(0.71875, 0.60),
+              NormalizedPoint(0.7625, 0.70),
+              NormalizedPoint(0.80625, 0.80),
               NormalizedPoint(0.85, 0.90),
             ],
-            // Down-right unit vector: dx = +0.40, dy = +0.92,
-            // magnitude ≈ 1.0032 → within ±0.05 of 1.0.
-            firstDirection: NormalizedPoint(0.40, 0.92),
+            // Precisely normalized down-right unit vector: dx = +0.400819,
+            // dy = +0.916157, magnitude = 1.0 (to six decimal places).
+            firstDirection: NormalizedPoint(0.400819, 0.916157),
           ),
-          // Stroke 3 — crossbar: left to right.
+          // Stroke 3 — middle horizontal crossbar: left to right.
+          // Endpoints: (0.28, 0.60) → (0.72, 0.60).
+          // Interior points sampled at t = i/8 (i = 1..7) along the line.
           LetterStroke(
             points: <NormalizedPoint>[
               NormalizedPoint(0.28, 0.60),
-              NormalizedPoint(0.44, 0.60),
-              NormalizedPoint(0.56, 0.60),
+              NormalizedPoint(0.335, 0.60),
+              NormalizedPoint(0.39, 0.60),
+              NormalizedPoint(0.445, 0.60),
+              NormalizedPoint(0.50, 0.60),
+              NormalizedPoint(0.555, 0.60),
+              NormalizedPoint(0.61, 0.60),
+              NormalizedPoint(0.665, 0.60),
               NormalizedPoint(0.72, 0.60),
             ],
             // Straight right unit vector, magnitude exactly 1.0.

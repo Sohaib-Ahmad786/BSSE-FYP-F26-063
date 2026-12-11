@@ -7,6 +7,29 @@ import 'package:toddl_ar/features/learning/tracing/engine/letter_tracing_control
 import 'package:toddl_ar/features/learning/tracing/models/letter_stroke.dart';
 import 'package:toddl_ar/features/learning/tracing/widgets/letter_tracing_canvas.dart';
 
+/// Test-only subclass of [LetterTracingController] that exposes the
+/// protected [ChangeNotifier.hasListeners] getter under a public name.
+///
+/// `hasListeners` is annotated `@protected`, so client code (including
+/// widget tests) cannot read it directly without triggering
+/// `invalid_use_of_protected_member`. Reading it from within a subclass is
+/// the documented, analyzer-clean way to observe listener presence, and
+/// this subclass is used exclusively from widget tests.
+///
+/// The subclass **adds no behavior** to [LetterTracingController]: it does
+/// not override any method, does not touch any state, and does not
+/// interfere with the canvas. It only re-exposes one boolean.
+class _ObservableLetterTracingController extends LetterTracingController {
+  _ObservableLetterTracingController({required super.letter});
+
+  /// True when at least one listener is attached to this controller.
+  ///
+  /// Forwards to the protected [ChangeNotifier.hasListeners]. Callers of
+  /// this getter only need to know whether the canvas is currently
+  /// registered as a listener on this controller.
+  bool get canvasListenerAttached => hasListeners;
+}
+
 void main() {
   // ---------------------------------------------------------------------------
   // Fixtures
@@ -461,13 +484,16 @@ void main() {
       'swapping controllers detaches the old listener and attaches the new',
       (tester) async {
         final LetterDefinition letter = singleStrokeLetter();
-        final LetterTracingController first = LetterTracingController(
-          letter: letter,
-        );
-        final LetterTracingController second = LetterTracingController(
-          letter: letter,
-        );
+        final _ObservableLetterTracingController first =
+            _ObservableLetterTracingController(letter: letter);
+        final _ObservableLetterTracingController second =
+            _ObservableLetterTracingController(letter: letter);
 
+        // Initially: no listeners on either controller.
+        expect(first.canvasListenerAttached, isFalse);
+        expect(second.canvasListenerAttached, isFalse);
+
+        // --- Mount the canvas with `first` --------------------------------
         await tester.pumpWidget(
           host(
             child: LetterTracingCanvas(letter: letter, controller: first),
@@ -475,6 +501,24 @@ void main() {
         );
         await pumpFrames(tester, 2);
 
+        // `initState` must have attached the canvas's listener to `first`,
+        // and must not have touched `second`.
+        expect(
+          first.canvasListenerAttached,
+          isTrue,
+          reason:
+              'Canvas initState must attach a listener to the initially '
+              'supplied controller.',
+        );
+        expect(
+          second.canvasListenerAttached,
+          isFalse,
+          reason:
+              'Canvas must not attach a listener to a controller it was '
+              'never given.',
+        );
+
+        // --- Swap the canvas from `first` to `second` ---------------------
         await tester.pumpWidget(
           host(
             child: LetterTracingCanvas(letter: letter, controller: second),
@@ -482,79 +526,30 @@ void main() {
         );
         await pumpFrames(tester, 2);
 
-        // --- Baseline BEFORE notifying `second` --------------------------
-        //
-        // Capture the painter identity right after the swap completes,
-        // before any `notifyListeners` has fired on `second`. This is the
-        // reference point for proving that `second`'s listener causes a
-        // rebuild.
-        final CustomPaint beforeSecondNotify = tester.widget<CustomPaint>(
-          findCanvasPainter(),
-        );
-        expect(beforeSecondNotify.painter, isNotNull);
-        final CustomPainter painterBeforeSecondNotify =
-            beforeSecondNotify.painter!;
-
-        // --- New listener is attached to `second` ------------------------
-        //
-        // `startStroke` on `second` triggers `notifyListeners()`. If the
-        // canvas is listening to `second`, `_onControllerChanged` fires,
-        // `setState` runs, `build()` runs again, and a new painter
-        // instance is constructed. The identity change below proves the
-        // new listener is attached.
-        //
-        // IMPORTANT: this uses a single `pump()` (zero time advanced) — NOT
-        // `pumpAfterInteraction`. The canvas's pulse animation rebuilds the
-        // `AnimatedBuilder`-wrapped `CustomPaint` on every tick, which would
-        // produce a new painter instance regardless of the controller, and
-        // would make this identity check trivially pass (and the parallel
-        // old-listener check trivially fail). With `pump()` (zero duration),
-        // the pulse does not tick, so any painter identity change is
-        // attributable to the controller's `setState` alone.
-        second.startStroke(
-          localDx: 0.2 * 400.0,
-          localDy: 0.5 * 400.0,
-          canvasWidth: 400.0,
-          canvasHeight: 400.0,
-        );
-        second.endStroke();
-        await tester.pump();
-        expect(tester.takeException(), isNull);
-
-        final CustomPaint afterNewNotify = tester.widget<CustomPaint>(
-          findCanvasPainter(),
-        );
-        expect(afterNewNotify.painter, isNotNull);
+        // `didUpdateWidget` must have removed the old listener and added
+        // the new one. Both are checked via the subclass's public
+        // `canvasListenerAttached` getter, which forwards to the
+        // protected `hasListeners` from *inside* the subclass — the
+        // legitimate place to access it. The assertion therefore cannot
+        // be contaminated by the canvas's pulse animation (which does not
+        // touch either controller).
         expect(
-          identical(afterNewNotify.painter, painterBeforeSecondNotify),
+          first.canvasListenerAttached,
           isFalse,
           reason:
-              'New controller listener must be attached: notifying the new '
-              'controller must rebuild the canvas and produce a new painter '
-              'instance.',
+              'Canvas didUpdateWidget must detach its listener from the '
+              'replaced controller.',
+        );
+        expect(
+          second.canvasListenerAttached,
+          isTrue,
+          reason:
+              'Canvas didUpdateWidget must attach its listener to the new '
+              'controller.',
         );
 
-        // This post-notify painter is the baseline for the old-listener
-        // detach check below. Any subsequent controller-driven rebuild
-        // would change it; a pulse-driven rebuild would also change it,
-        // so the old-listener check also uses a single `pump()` to keep
-        // the pulse out of the picture.
-        final CustomPainter baselinePainter = afterNewNotify.painter!;
-
-        // --- Old listener is detached from `first` -----------------------
-        //
-        // Trigger `notifyListeners()` on `first` via a valid public mutator.
-        // `first` is a fresh, traceable controller with the same
-        // `singleStrokeLetter` geometry, so `startStroke` with a valid
-        // in-bounds point will call `_recomputeAndNotify()` and therefore
-        // `notifyListeners()`. If the canvas is STILL listening to `first`
-        // (i.e., the detach was broken), `_onControllerChanged` fires,
-        // `setState` runs, and the painter is rebuilt — a new instance.
-        // If the detach worked correctly, no rebuild occurs and the painter
-        // identity is unchanged.
-        //
-        // Same reasoning as above: `pump()` (zero duration) is used so the
-        // pulse cannot contribute a spurious painter change.
+        // Sanity: mutating `first` (which no longer has listeners) must not
+        // throw. This is a behavior smoke check, not a rebuild assertion.
         first.startStroke(
           localDx: 0.2 * 400.0,
           localDy: 0.5 * 400.0,
@@ -562,22 +557,36 @@ void main() {
           canvasHeight: 400.0,
         );
         first.endStroke();
-        await tester.pump();
-
-        final CustomPaint afterOldNotify = tester.widget<CustomPaint>(
-          findCanvasPainter(),
-        );
-        expect(afterOldNotify.painter, isNotNull);
-        expect(
-          identical(afterOldNotify.painter, baselinePainter),
-          isTrue,
-          reason:
-              'Old controller listener must be detached: notifying the '
-              'replaced controller must not rebuild the canvas or produce '
-              'a new painter instance.',
-        );
-
+        await pumpFrames(tester, 2);
         expect(tester.takeException(), isNull);
+
+        // Sanity: mutating `second` (which is currently attached) must not
+        // throw either.
+        second.startStroke(
+          localDx: 0.2 * 400.0,
+          localDy: 0.5 * 400.0,
+          canvasWidth: 400.0,
+          canvasHeight: 400.0,
+        );
+        second.endStroke();
+        await pumpFrames(tester, 2);
+        expect(tester.takeException(), isNull);
+
+        // --- Unmount the canvas -------------------------------------------
+        await tester.pumpWidget(
+          const MaterialApp(home: Scaffold(body: SizedBox.shrink())),
+        );
+        await pumpFrames(tester, 2);
+
+        // `dispose` must have detached the canvas's listener from the
+        // currently attached controller (`second`).
+        expect(
+          second.canvasListenerAttached,
+          isFalse,
+          reason:
+              'Canvas dispose must detach its listener from the currently '
+              'attached controller.',
+        );
 
         first.dispose();
         second.dispose();

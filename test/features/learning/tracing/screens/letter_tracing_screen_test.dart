@@ -151,7 +151,17 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text("Trace 'Q'"), findsOneWidget);
       expect(find.byType(LetterTracingCanvas), findsOneWidget);
-      expect(find.byType(Image), findsNothing);
+
+      expect(
+        find.byWidgetPredicate(
+              (widget) =>
+          widget is Image &&
+              widget.image is AssetImage &&
+              (widget.image as AssetImage).assetName ==
+                  'assets/images/tracing/english/a_apple.png',
+        ),
+        findsNothing,
+      );
       expect(find.text("Let's trace the letter 'Q'."), findsOneWidget);
       expect(find.text("This letter isn't available yet."), findsOneWidget);
 

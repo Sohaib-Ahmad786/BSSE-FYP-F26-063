@@ -52,14 +52,16 @@ import '../models/letter_stroke.dart';
 ///
 /// ## Visual layers (bottom to top)
 ///
-/// 1. Soft pastel enchanted-garden background: vertical sky gradient based
-///    on [backgroundColor] plus a soft sun-glow orb and a horizon band.
-/// 2. Incomplete non-active strokes: smooth grey path.
-/// 3. Active stroke: smooth grey path, pulsing green start dot, filled
-///    blue chevron arrow.
+/// 1. Refined pastel garden tracing surface: soft sky gradient, gentle
+///    sun glow, distant meadow band, and a faint horizon accent.
+/// 2. Incomplete non-active strokes: thin, rounded, muted slate path.
+/// 3. Active stroke: soft slate path with a subtle inner white highlight,
+///    a premium green 3D start dot with a pulsing halo, and a filled
+///    blue chevron indicating the direction of motion.
 /// 4. Completed strokes: no guide (the green ink is the guide).
-/// 5. User traces: green for completed strokes, layered green ink for the
-///    active stroke, muted defensive ink for any stray points.
+/// 5. User traces: solid green for completed strokes, a controlled
+///    three-layer green ink with a subtle highlight for the active
+///    stroke, muted defensive ink for any stray points.
 /// 6. "Not ready" overlay if [LetterDefinition.validate] reports any error
 ///    or the controller reports the letter invalid.
 ///
@@ -239,9 +241,9 @@ class _LetterTracingCanvasState extends State<LetterTracingCanvas>
         final Size size = constraints.biggest;
         final bool hasUsableSize =
             size.width.isFinite &&
-            size.height.isFinite &&
-            size.width > 0 &&
-            size.height > 0;
+                size.height.isFinite &&
+                size.width > 0 &&
+                size.height > 0;
 
         return Listener(
           behavior: HitTestBehavior.opaque,
@@ -263,7 +265,7 @@ class _LetterTracingCanvasState extends State<LetterTracingCanvas>
                     completedStrokes: widget.controller.completedStrokes,
                     isStrokeInProgress: widget.controller.isStrokeInProgress,
                     letterIsValid:
-                        widget.controller.isLetterValid &&
+                    widget.controller.isLetterValid &&
                         widget.letter.validate().isEmpty,
                     completedStrokeUserPoints: <List<NormalizedPoint>>[
                       for (int i = 0; i < widget.letter.strokes.length; i++)
@@ -287,7 +289,7 @@ class _LetterTracingCanvasState extends State<LetterTracingCanvas>
 // Painter
 // =============================================================================
 
-/// Paints the tracing surface: pastel enchanted-garden sky, smooth path
+/// Paints the tracing surface: refined pastel garden sky, smooth path
 /// guides, a single pulsing green start dot, a filled blue chevron, and
 /// layered green user-trace ink.
 ///
@@ -326,31 +328,44 @@ class _LetterTracingPainter extends CustomPainter {
   final double startDotPulse;
 
   // ---------------------------------------------------------------------------
-  // Palette — soft pastel enchanted garden.
+  // Palette — refined pastel garden.
   //
   // The base/background color is supplied by the caller (see
   // [backgroundColor]). The remaining colors are decorative layers over the
-  // base: a warm cream gradient end, a golden sun glow, and a soft green
-  // horizon. Guides, ink, and start dot are color-stable so the tracing
-  // cues stay legible against any supplied base color.
+  // base: a warm cream gradient end, a golden sun glow, a soft green
+  // meadow, and a gently deeper horizon accent. Guides, ink, and the start
+  // dot are color-stable so the tracing cues stay legible against any
+  // supplied base color.
   // ---------------------------------------------------------------------------
   static const Color _defaultBase = Color(0xFFE8F4FF);
   static const Color _gradientEndWarm = Color(0xFFFFF4E6);
   static const Color _sunGlowWarm = Color(0xFFFFF3C4);
+  static const Color _meadowGreenSoft = Color(0xFFE4F3DF);
   static const Color _horizonGreen = Color(0xFFD9EEDB);
+  static const Color _horizonGreenDeep = Color(0xFFC7E3CC);
 
-  static const Color _guideGreyInactive = Color(0xFFD0D8E4);
-  static const Color _guideGreyActive = Color(0xFFB8C2D2);
-  static const Color _guideActiveHighlight = Color(0x55FFFFFF);
+  // Guides — cooler, slightly darker slate so both active and inactive
+  // paths read cleanly against the pastel sky.
+  static const Color _guideSlateInactive = Color(0xFFC4CDDD);
+  static const Color _guideSlateActive = Color(0xFFA6B2C4);
+  static const Color _guideActiveHighlight = Color(0x66FFFFFF);
 
+  // Start dot — a deeper, more saturated leaf green for the main disk so it
+  // pops against the pastel surface, with a lighter rim highlight.
+  static const Color _startDotHalo = Color(0x3D4CAF50);
+  static const Color _startDotRim = Color(0xFF81C784);
   static const Color _startDotOuter = Color(0xFF4CAF50);
-  static const Color _startDotInner = Color(0xFF3E9A42);
-  static const Color _startDotHalo = Color(0x334CAF50);
+  static const Color _startDotInner = Color(0xFF388E3C);
 
+  // Chevron — a friendly blue with a subtle darker rim.
   static const Color _chevron = Color(0xFF5C9CF5);
+  static const Color _chevronShadow = Color(0x335C9CF5);
 
+  // Tracing ink — a coherent green scale for the active / completed /
+  // defensive states, with a soft highlight layer on the active stroke.
   static const Color _inkShadow = Color(0xFF2F7D35);
   static const Color _inkCore = Color(0xFF4CAF50);
+  static const Color _inkHighlight = Color(0x44FFFFFF);
   static const Color _inkCompleted = Color(0xFF5FBF6E);
   static const Color _inkDefensive = Color(0xFF2B3A55);
 
@@ -392,6 +407,10 @@ class _LetterTracingPainter extends CustomPainter {
 
   // ---------------------------------------------------------------------------
   // Background
+  //
+  // Layered depth: sky gradient, sun glow, distant meadow band, and a soft
+  // horizon arc. All elements are behind the letter and are drawn with
+  // low-opacity colors so the letter remains the visual focus.
   // ---------------------------------------------------------------------------
   void _paintBackground(Canvas canvas, Size size) {
     // Vertical sky gradient: caller's base color at the top, tinted warm
@@ -425,7 +444,26 @@ class _LetterTracingPainter extends CustomPainter {
         ).createShader(Rect.fromCircle(center: sunCenter, radius: sunRadius)),
     );
 
-    // Horizon band at the bottom of the canvas.
+    // Distant meadow band — a soft green strip near the bottom, suggesting
+    // grass in the far distance. Kept low-contrast so it never competes
+    // with the letter.
+    final Path meadow = Path()
+      ..moveTo(0, size.height * 0.80)
+      ..quadraticBezierTo(
+        size.width * 0.5,
+        size.height * 0.76,
+        size.width,
+        size.height * 0.80,
+      )
+      ..lineTo(size.width, size.height * 0.88)
+      ..lineTo(0, size.height * 0.88)
+      ..close();
+    canvas.drawPath(
+      meadow,
+      Paint()..color = _meadowGreenSoft.withValues(alpha: 0.55),
+    );
+
+    // Foreground horizon band at the bottom of the canvas.
     final Path horizon = Path()
       ..moveTo(0, size.height * 0.88)
       ..quadraticBezierTo(
@@ -439,7 +477,25 @@ class _LetterTracingPainter extends CustomPainter {
       ..close();
     canvas.drawPath(
       horizon,
-      Paint()..color = _horizonGreen.withValues(alpha: 0.55),
+      Paint()..color = _horizonGreen.withValues(alpha: 0.65),
+    );
+
+    // Very thin deeper horizon accent — a single soft arc that adds a
+    // suggestion of depth without becoming a distracting decoration.
+    final Path horizonAccent = Path()
+      ..moveTo(size.width * 0.10, size.height * 0.93)
+      ..quadraticBezierTo(
+        size.width * 0.50,
+        size.height * 0.895,
+        size.width * 0.90,
+        size.height * 0.93,
+      );
+    canvas.drawPath(
+      horizonAccent,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..color = _horizonGreenDeep.withValues(alpha: 0.45),
     );
   }
 
@@ -460,34 +516,36 @@ class _LetterTracingPainter extends CustomPainter {
       final Path path = _pathForStroke(stroke, size);
 
       if (isActive) {
-        // Active guide: thicker smooth grey path with a subtle white
-        // inner highlight for depth.
+        // Active guide: a soft slate path with a subtle inner white
+        // highlight to give a gentle dimensional feel. Slightly reduced
+        // width compared to the previous version so the child's ink does
+        // not get buried underneath a heavy guide.
         _paintSmoothPath(
           canvas: canvas,
           path: path,
-          color: _guideGreyActive,
-          strokeWidth: 11.0,
+          color: _guideSlateActive,
+          strokeWidth: 10.0,
         );
         _paintSmoothPath(
           canvas: canvas,
           path: path,
           color: _guideActiveHighlight,
-          strokeWidth: 4.0,
+          strokeWidth: 3.5,
         );
 
-        // Prominent pulsing green start dot.
+        // Prominent pulsing green start dot at the true start point.
         final Offset start = _toOffset(stroke.startPoint, size);
         _paintStartDot(canvas, start, startDotPulse);
 
         // Filled blue chevron near the start, oriented by firstDirection.
         _paintDirectionArrow(canvas, stroke, start, size);
       } else {
-        // Inactive guide: thin, smooth, muted grey.
+        // Inactive guide: thin, smooth, muted slate.
         _paintSmoothPath(
           canvas: canvas,
           path: path,
-          color: _guideGreyInactive,
-          strokeWidth: 6.0,
+          color: _guideSlateInactive,
+          strokeWidth: 5.0,
         );
       }
     }
@@ -507,26 +565,37 @@ class _LetterTracingPainter extends CustomPainter {
       final Path path = _pathForPoints(points, size);
 
       if (isCompleted) {
-        // Completed stroke: single solid green, clean.
+        // Completed stroke: single solid green, clean. Width matches the
+        // active stroke's core ink so the trace reads as a continuation,
+        // not a thinner or thicker sibling.
         _paintSmoothPath(
           canvas: canvas,
           path: path,
           color: _inkCompleted,
-          strokeWidth: 12.0,
+          strokeWidth: 11.0,
         );
       } else if (isActive) {
-        // Active in-progress: two-layer ink with subtle glow.
+        // Active in-progress: a controlled three-layer ink that reads as
+        // smooth and deliberate rather than over-thick or messy. The
+        // total footprint is slightly narrower than the previous version
+        // so it does not visually overwhelm the guide path.
         _paintSmoothPath(
           canvas: canvas,
           path: path,
           color: _inkShadow,
-          strokeWidth: 16.0,
+          strokeWidth: 13.0,
         );
         _paintSmoothPath(
           canvas: canvas,
           path: path,
           color: _inkCore,
-          strokeWidth: 12.0,
+          strokeWidth: 10.0,
+        );
+        _paintSmoothPath(
+          canvas: canvas,
+          path: path,
+          color: _inkHighlight,
+          strokeWidth: 3.0,
         );
       } else {
         // Defensive: inactive-incomplete strokes with leftover points.
@@ -534,7 +603,7 @@ class _LetterTracingPainter extends CustomPainter {
           canvas: canvas,
           path: path,
           color: _inkDefensive.withValues(alpha: 0.35),
-          strokeWidth: 8.0,
+          strokeWidth: 7.0,
         );
       }
     }
@@ -611,33 +680,45 @@ class _LetterTracingPainter extends CustomPainter {
   // Start dot, arrow
   // ---------------------------------------------------------------------------
 
-  /// Draws the pulsing green start dot. The [pulse] multiplier scales the
-  /// whole dot by a small amount so it feels alive without being
-  /// distracting. A value of `1.0` disables the pulse (used for reduced
-  /// motion).
+  /// Draws the pulsing green start dot.
+  ///
+  /// Layers (outside-in):
+  /// - Soft halo (scales with the pulse),
+  /// - Light rim for extra contrast against the pastel sky,
+  /// - Saturated outer disk,
+  /// - Deeper inner disk,
+  /// - Small white highlight up-left for a gentle 3D sheen.
+  ///
+  /// A [pulse] value of `1.0` disables the pulse (used for reduced motion).
   void _paintStartDot(Canvas canvas, Offset center, double pulse) {
     final double scale = pulse.clamp(1.0, 1.10);
 
     // Outer soft halo.
-    canvas.drawCircle(center, 28.0 * scale, Paint()..color = _startDotHalo);
-    // Main green dot.
-    canvas.drawCircle(center, 15.0 * scale, Paint()..color = _startDotOuter);
-    // Slightly darker inner disk for depth.
-    canvas.drawCircle(center, 10.0 * scale, Paint()..color = _startDotInner);
-    // Bright white highlight offset up-left for a 3D sheen.
+    canvas.drawCircle(center, 30.0 * scale, Paint()..color = _startDotHalo);
+    // Light rim — lifts the dot off the pastel background.
     canvas.drawCircle(
-      center.translate(-3.5 * scale, -3.5 * scale),
+      center,
+      17.0 * scale,
+      Paint()..color = _startDotRim.withValues(alpha: 0.9),
+    );
+    // Main saturated green dot.
+    canvas.drawCircle(center, 15.0 * scale, Paint()..color = _startDotOuter);
+    // Deeper inner disk for depth.
+    canvas.drawCircle(center, 9.0 * scale, Paint()..color = _startDotInner);
+    // Small white highlight offset up-left for a 3D sheen.
+    canvas.drawCircle(
+      center.translate(-4.0 * scale, -4.0 * scale),
       4.0 * scale,
-      Paint()..color = Colors.white.withValues(alpha: 0.9),
+      Paint()..color = Colors.white.withValues(alpha: 0.92),
     );
   }
 
   void _paintDirectionArrow(
-    Canvas canvas,
-    LetterStroke stroke,
-    Offset start,
-    Size size,
-  ) {
+      Canvas canvas,
+      LetterStroke stroke,
+      Offset start,
+      Size size,
+      ) {
     final NormalizedPoint dir = stroke.firstDirection;
     final double dx = dir.x * size.width;
     final double dy = dir.y * size.height;
@@ -647,13 +728,15 @@ class _LetterTracingPainter extends CustomPainter {
 
     // Place the chevron just past the start dot so it doesn't visually
     // collide with the pulsing green circle.
-    const double chevronDistance = 46.0;
+    const double chevronDistance = 48.0;
     final Offset chevronCenter = start + unit * chevronDistance;
 
     final Offset perpendicular = Offset(-unit.dy, unit.dx);
-    const double chevronSize = 14.0;
+    const double chevronSize = 15.0;
 
-    // Filled chevron: tip at the front, two wings trailing behind.
+    // Filled chevron: tip at the front, two wings trailing behind, with a
+    // small notch cut into the back so the arrow reads as a clean arrow
+    // shape at toddler-friendly sizes.
     final Offset tip = chevronCenter + unit * chevronSize;
     final Offset backMid = chevronCenter - unit * chevronSize * 0.15;
     final Offset wingLeft = backMid + perpendicular * chevronSize;
@@ -677,6 +760,13 @@ class _LetterTracingPainter extends CustomPainter {
     chevron.lineTo(wingRight.dx, wingRight.dy);
     chevron.close();
 
+    // Soft drop shadow under the chevron for a subtle 3D lift.
+    canvas.save();
+    canvas.translate(0, 1.5);
+    canvas.drawPath(chevron, Paint()..color = _chevronShadow);
+    canvas.restore();
+
+    // Solid chevron fill.
     canvas.drawPath(chevron, Paint()..color = _chevron);
   }
 
@@ -691,6 +781,14 @@ class _LetterTracingPainter extends CustomPainter {
 
   // ---------------------------------------------------------------------------
   // shouldRepaint
+  //
+  // Value-based comparison of the completed-stroke user points. The
+  // controller hands the painter fresh `List.unmodifiable` wrappers on every
+  // rebuild, so identity comparison would be unreliable for deciding
+  // "repaint or not". Comparing list lengths first (cheap) and then the
+  // element contents (NormalizedPoint overrides ==) is the correct and
+  // still-cheap approach: it detects any new point the child has added and
+  // will not skip a needed repaint.
   // ---------------------------------------------------------------------------
   @override
   bool shouldRepaint(covariant _LetterTracingPainter oldDelegate) {
@@ -709,12 +807,22 @@ class _LetterTracingPainter extends CustomPainter {
   }
 
   bool _completedUserPointsEqual(
-    List<List<NormalizedPoint>> a,
-    List<List<NormalizedPoint>> b,
-  ) {
+      List<List<NormalizedPoint>> a,
+      List<List<NormalizedPoint>> b,
+      ) {
+    if (identical(a, b)) return true;
     if (a.length != b.length) return false;
     for (int i = 0; i < a.length; i++) {
-      if (!identical(a[i], b[i])) return false;
+      if (!_pointsListEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  bool _pointsListEqual(List<NormalizedPoint> a, List<NormalizedPoint> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
     }
     return true;
   }

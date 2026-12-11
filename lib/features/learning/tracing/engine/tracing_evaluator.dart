@@ -163,7 +163,6 @@ const double kLandingRadius = 0.10;
 /// this, but a child who traces it forwards with a wobbly path will pass.
 /// Combined with the start-hit, landing-hit, and coverage checks, this
 /// prevents "tap the endpoint only" from completing the stroke.
-const double kDirectionalCompletionThreshold = 0.5;
 
 /// Maximum accepted normalized tolerance, in normalized units.
 ///
@@ -200,6 +199,7 @@ const double kMaxNormalizedTolerance = 0.25;
 /// A letter whose target geometry exceeds this bound is treated as invalid
 /// by [evaluateLetter]: no stroke is ever reported complete.
 const double kMaxTargetCoordinateMagnitude = 2.0;
+const double kDirectionalCompletionThreshold = 0.5;
 
 // =============================================================================
 // Public entry point
@@ -501,9 +501,9 @@ StrokeEvaluation _evaluateStroke({
 
   final bool isComplete =
       coverage >= kCoverageThreshold &&
-      startHit &&
-      landingHit &&
-      directionScore >= kDirectionalCompletionThreshold;
+          startHit &&
+          landingHit &&
+          directionScore >= kDirectionalCompletionThreshold;
 
   return StrokeEvaluation(
     coverage: coverage,
